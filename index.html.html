@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HUBF Mobil Uygulaması – Ekran Prototipi</title>
+<style>
+:root{--navy:#1B3A5C;--teal:#0F766E;--bg:#F4F6F9;--line:#D1D5DB;--mut:#4B5563}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#E5E7EB;display:flex;justify-content:center;align-items:center;min-height:100vh;color:var(--navy)}
+.phone{position:relative;width:390px;height:min(844px,100vh);background:var(--bg);overflow:hidden;box-shadow:0 10px 40px rgba(0,0,0,.25);border-radius:24px}
+@media(max-width:430px){.phone{width:100%;height:100vh;border-radius:0}}
+.s{display:none;flex-direction:column;height:100%}.s.on{display:flex}
+.hd{background:var(--navy);color:#fff;padding:44px 24px 18px}.hd b{font-size:22px;display:block}.hd span{font-size:14px;color:#D6E0EC}
+.bd{padding:8px 24px;flex:1;overflow:auto}
+h3{font-size:15px;margin:16px 0 10px}
+.c{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;cursor:default}
+.c.k{cursor:pointer}.c small,.sub{display:block;font-size:13px;color:var(--mut);margin-top:3px}
+.chip{font-size:12px;font-weight:700;background:#F3F4F6;border-radius:20px;padding:6px 10px;white-space:nowrap}
+.g{color:var(--teal)}.r{color:#B91C1C}.o{color:#B45309}
+button.b{height:52px;width:100%;border:0;border-radius:10px;background:var(--teal);color:#fff;font:700 16px inherit;font-family:inherit;cursor:pointer}
+button.b.red{background:#B91C1C}button.b.navy{background:var(--navy)}
+button.b+button.b{margin-top:12px}
+label{display:block;font-size:13px;font-weight:600;margin-top:16px}
+.in{margin-top:6px;height:48px;border:1px solid #9CA3AF;border-radius:8px;background:#fff;padding:0 14px;display:flex;align-items:center;font-weight:400;color:var(--mut)}
+.nav{display:flex;height:72px;background:#fff;border-top:1px solid var(--line)}
+.nav a{flex:1;display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--mut);cursor:pointer;text-decoration:none}
+.nav a.on{font-weight:700;color:var(--teal)}
+.cam{height:340px;border-radius:16px;background:#1F2937;position:relative;margin:8px 0 14px}
+.cam i{position:absolute;width:36px;height:36px;border:4px solid #fff}
+.qr{margin:16px auto 0;width:180px;height:180px;padding:10px;background:#fff;border:1px solid var(--line);border-radius:12px;display:grid;grid-template-columns:repeat(13,1fr)}
+.drop{height:110px;border:2px dashed #9CA3AF;border-radius:12px;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;margin-bottom:12px;cursor:pointer}
+.sum{display:flex;gap:10px;margin-bottom:14px}.sum div{flex:1;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px;text-align:center;font-size:12px;color:var(--mut)}.sum b{display:block;font-size:22px}
+#t{position:absolute;left:24px;right:24px;bottom:90px;background:#111827;color:#fff;padding:12px 16px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}#t.on{opacity:1}
+</style>
+</head>
+<body>
+<div class="phone">
+
+<div class="s on" id="login">
+<div class="bd" style="padding-top:100px">
+<div style="width:72px;height:72px;border-radius:18px;background:var(--navy);color:#fff;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:700">HU</div>
+<div style="font-size:26px;font-weight:700;margin-top:20px">HUBF Mobil</div>
+<div class="sub" style="margin-top:4px">Havacılık ve Uzay Bilimleri Fakültesi</div>
+<label>E-posta<div class="in">kullanici@erciyes.edu.tr</div></label>
+<label>Şifre<div class="in">••••••••</div></label>
+<div style="height:24px"></div>
+<button class="b" onclick="go('ogrenci')">Öğrenci olarak giriş yap</button>
+<button class="b navy" onclick="go('ogretmen')">Öğretim elemanı olarak giriş yap</button>
+<div class="sub" style="text-align:center;margin-top:16px;color:var(--teal);font-weight:600">Şifremi unuttum</div>
+</div></div>
+
+<div class="s" id="ogrenci" data-nav="s">
+<div class="hd"><b>Öğrenci Ana Sayfa</b><span>Havacılık ve Uzay Bilimleri Fakültesi</span></div>
+<div class="bd">
+<h3>Aktif yoklama</h3>
+<div class="c" style="display:block"><div style="display:flex;justify-content:space-between"><div><b>Aerodinamik</b><small>Kalan süre 08:15</small></div><span class="chip g">Aktif</span></div><div style="height:12px"></div><button class="b" onclick="go('yoklama')">QR okutarak yoklama ver</button></div>
+<h3>Bugünün dersleri</h3>
+<div class="c"><div><b>Aerodinamik</b><small>09:00 • Derslik A-201</small></div></div>
+<div class="c"><div><b>Uçak Yapıları</b><small>13:00 • Derslik B-105</small></div></div>
+<h3>Yaklaşan teslim</h3>
+<div class="c k" onclick="go('deney')"><div><b>Rüzgâr Tüneli Deneyi</b><small>Son teslim: 3 Aralık 23:59</small></div><span class="chip o">3 gün</span></div>
+</div></div>
+
+<div class="s" id="yoklama" data-nav="s">
+<div class="hd"><b>Yoklama Ver</b><span>Öğrenci</span></div>
+<div class="bd">
+<div class="c"><div><small style="margin:0">Aktif oturum</small><b>Aerodinamik</b></div></div>
+<div class="cam"><div style="position:absolute;left:60px;top:50px;width:210px;height:240px"><i style="left:0;top:0;border-right:0;border-bottom:0"></i><i style="right:0;top:0;border-left:0;border-bottom:0"></i><i style="left:0;bottom:0;border-right:0;border-top:0"></i><i style="right:0;bottom:0;border-left:0;border-top:0"></i></div></div>
+<div class="sub" style="text-align:center;margin-bottom:14px">QR kodu çerçeveye hizalayın</div>
+<button class="b" onclick="toast('Katılımınız kaydedildi • 09:03')">QR kodu okut (simülasyon)</button>
+</div></div>
+
+<div class="s" id="deney" data-nav="s">
+<div class="hd"><b>Deney Raporu Yükle</b><span>Öğrenci</span></div>
+<div class="bd">
+<div class="c"><div><b>Rüzgâr Tüneli Deneyi</b><small>Aerodinamik Laboratuvarı</small><small>Son teslim: 3 Aralık 2026, 23:59</small></div></div>
+<div class="drop" onclick="document.getElementById('f').style.display='flex'"><b>Dosya seç</b><span class="sub">PDF, DOCX veya ZIP • en çok 20 MB</span></div>
+<div class="c" id="f" style="display:none"><div><b style="font-size:14px">ruzgar_tuneli_raporu.pdf</b><small>2,4 MB</small></div><span class="chip g" id="fs">Hazır</span></div>
+<button class="b" onclick="if(document.getElementById('f').style.display=='none'){toast('Önce bir dosya seçin')}else{document.getElementById('fs').textContent='Teslim edildi';toast('Teslim edildi • 09:12')}">Teslim et</button>
+</div></div>
+
+<div class="s" id="ogretmen" data-nav="t">
+<div class="hd"><b>Öğretim Elemanı Ana Sayfa</b><span>Havacılık ve Uzay Bilimleri Fakültesi</span></div>
+<div class="bd">
+<h3>Derslerim</h3>
+<div class="c"><div><b>Aerodinamik</b><small>Pzt 09:00 • A-201</small></div></div>
+<div class="c"><div><b>Uçak Yapıları</b><small>Sal 13:00 • B-105</small></div></div>
+<div class="c"><div><b>Uçuş Dinamiği</b><small>Çar 10:00 • A-103</small></div></div>
+<h3>Hızlı işlemler</h3>
+<div class="c k" onclick="go('qr')"><div><b>Yoklama başlat</b><small>Süreli QR kod oluştur</small></div><b class="g">&gt;</b></div>
+<div class="c k" onclick="go('liste')"><div><b>Katılım listesi</b><small>Oturum bazlı liste</small></div><b class="g">&gt;</b></div>
+<div class="c k" onclick="toast('Deney oluşturma ekranı bu prototipte yok')"><div><b>Deney oluştur</b><small>Teslim tarihi belirle</small></div><b class="g">&gt;</b></div>
+</div></div>
+
+<div class="s" id="qr" data-nav="t">
+<div class="hd"><b>QR Oluştur</b><span>Öğretim elemanı</span></div>
+<div class="bd">
+<label style="margin-top:4px">Ders<div class="in">Aerodinamik</div></label>
+<label>Geçerlilik süresi<div class="in">10 dakika</div></label>
+<div class="qr" id="qrg"></div>
+<div id="cd" style="text-align:center;font-size:28px;font-weight:700;margin-top:12px">10:00</div>
+<div class="sub" style="text-align:center;margin:0 0 16px">Kalan süre</div>
+<button class="b red" onclick="go('ogretmen');toast('Yoklama kapatıldı, QR geçersiz')">Yoklamayı kapat</button>
+</div></div>
+
+<div class="s" id="liste" data-nav="t">
+<div class="hd"><b>Katılım Listesi</b><span>Aerodinamik • 23 Kasım 2026</span></div>
+<div class="bd">
+<div class="sum"><div><b class="g">28</b>Katılan</div><div><b class="r">6</b>Katılmayan</div></div>
+<div class="c"><div><b style="font-size:14px">Ad Soyad 1</b><small>2023001 • 09:03</small></div><span class="chip g">Katıldı</span></div>
+<div class="c"><div><b style="font-size:14px">Ad Soyad 2</b><small>2023002 • 09:04</small></div><span class="chip g">Katıldı</span></div>
+<div class="c"><div><b style="font-size:14px">Ad Soyad 3</b><small>2023003 • 09:07</small></div><span class="chip g">Katıldı</span></div>
+<div class="c"><div><b style="font-size:14px">Ad Soyad 4</b><small>2023004 • -</small></div><span class="chip r">Katılmadı</span></div>
+<div class="c"><div><b style="font-size:14px">Ad Soyad 5</b><small>2023005 • 09:02</small></div><span class="chip g">Katıldı</span></div>
+</div></div>
+
+<div id="t"></div>
+</div>
+<script>
+var tm,navs={s:[['Ana Sayfa','ogrenci'],['Yoklama','yoklama'],['Deneyler','deney'],['Çıkış','login']],
+t:[['Ana Sayfa','ogretmen'],['QR','qr'],['Liste','liste'],['Çıkış','login']]};
+document.querySelectorAll('[data-nav]').forEach(function(s){
+var n=document.createElement('div');n.className='nav';
+navs[s.dataset.nav].forEach(function(x){var a=document.createElement('a');a.textContent=x[0];a.dataset.to=x[1];a.onclick=function(){go(x[1])};n.appendChild(a)});
+s.appendChild(n)});
+var g=document.getElementById('qrg'),h='';for(var i=0;i<169;i++){h+='<div style="background:'+((i*7+i%5*3)%3?'#111827':'#fff')+'"></div>'}g.innerHTML=h;
+function go(id){
+document.querySelectorAll('.s').forEach(function(s){s.classList.toggle('on',s.id===id)});
+document.querySelectorAll('#'+id+' .nav a').forEach(function(a){a.classList.toggle('on',a.dataset.to===id)});
+clearInterval(tm);
+if(id==='qr'){var sec=600;tm=setInterval(function(){sec=Math.max(0,sec-1);document.getElementById('cd').textContent=('0'+Math.floor(sec/60)).slice(-2)+':'+('0'+sec%60).slice(-2)},1000)}}
+function toast(m){var t=document.getElementById('t');t.textContent=m;t.classList.add('on');setTimeout(function(){t.classList.remove('on')},2200)}
+</script>
+</body>
+</html>
