@@ -1,0 +1,7 @@
+node_modules/
+client/dist/
+server/data/
+server/data-backup-*/
+*.log
+.env
+server/test/.data-*/
