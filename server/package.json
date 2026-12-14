@@ -1,0 +1,28 @@
+{
+  "name": "havacilik-fakultesi-uygulamasi-server",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "node --watch --disable-warning=ExperimentalWarning src/index.js",
+    "start": "node --disable-warning=ExperimentalWarning src/index.js",
+    "start:https": "node --disable-warning=ExperimentalWarning src/index.js --https",
+    "seed": "node --disable-warning=ExperimentalWarning src/seed.js",
+    "import-tasks": "node --disable-warning=ExperimentalWarning src/scripts/import-tasks.js",
+    "create-user": "node --disable-warning=ExperimentalWarning src/scripts/create-user.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/e2e.test.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cookie-parser": "^1.4.7",
+    "express": "^5.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "multer": "^2.0.2",
+    "selfsigned": "^2.4.1",
+    "sharp": "^0.34.3",
+    "unpdf": "^3.0.0",
+    "web-push": "^3.6.7"
+  }
+}
