@@ -118,6 +118,26 @@ r.get('/task-cards', requireRole('teacher', 'admin'), (req, res) => {
   res.json({ cards });
 });
 
+// Elle eklenen görevi site geneli kütüphaneye de kaydeder (diğer öğretim elemanları da kullanabilsin)
+r.post('/tasks/:id/to-library', requireRole('teacher', 'admin'), (req, res) => {
+  const t = get('SELECT * FROM tasks WHERE id = ?', parseId(req.params.id));
+  if (!t) throw new HttpError(404, 'Görev bulunamadı');
+  loadCourseAsTeacher(t.course_id, req.user);
+  if (t.card_id) throw new HttpError(409, 'Bu görev zaten kütüphanede');
+  if (t.card_no && get('SELECT 1 FROM task_cards WHERE card_no = ?', t.card_no)) {
+    throw new HttpError(409, `${t.card_no} numaralı kart kütüphanede zaten var`);
+  }
+  const id = tx(() => {
+    const { lastInsertRowid } = run(
+      'INSERT INTO task_cards (card_no, title, description, pdf, created_by) VALUES (?, ?, ?, ?, ?)',
+      t.card_no, t.title, t.description, t.pdf, req.user.id,
+    );
+    run('UPDATE tasks SET card_id = ? WHERE id = ?', lastInsertRowid, t.id);
+    return lastInsertRowid;
+  });
+  res.status(201).json({ card: get('SELECT * FROM task_cards WHERE id = ?', id) });
+});
+
 // Kütüphaneden seçilen kartları dersin görevi yapar (kopya: öğretim elemanı sonradan düzenleyebilir)
 r.post('/courses/:id/tasks/from-cards', (req, res) => {
   const course = loadCourseAsTeacher(req.params.id, req.user);
@@ -226,10 +246,17 @@ r.post('/tasks/:id/submissions', requireRole('student'), upload.single('photo'),
   if (prior?.pending) throw new HttpError(409, 'Kontrol bekleyen bir teslimin var. Önce onu geri çek veya sonucu bekle.');
 
   const { photo, thumb } = await savePhoto(req.file.buffer);
-  const { lastInsertRowid } = run(
-    'INSERT INTO submissions (task_id, student_id, photo, thumb, note) VALUES (?, ?, ?, ?, ?)',
-    task.id, req.user.id, photo, thumb, note,
+  // Fotoğraf işlenirken aynı öğrenciden ikinci istek gelmiş olabilir (çift tıklama): kontrol kayıtla aynı anda yapılır
+  const { changes, lastInsertRowid } = run(
+    `INSERT INTO submissions (task_id, student_id, photo, thumb, note) SELECT ?, ?, ?, ?, ?
+     WHERE NOT EXISTS (SELECT 1 FROM submissions WHERE task_id = ? AND student_id = ? AND status IN ('pending', 'approved'))
+       AND EXISTS (SELECT 1 FROM users WHERE id = ?)`,
+    task.id, req.user.id, photo, thumb, note, task.id, req.user.id, req.user.id,
   );
+  if (!changes) {
+    removeFiles(photo, thumb);
+    throw new HttpError(409, 'Kontrol bekleyen bir teslimin var. Önce onu geri çek veya sonucu bekle.');
+  }
   res.status(201).json({ submission: get('SELECT * FROM submissions WHERE id = ?', lastInsertRowid), course: course.id });
 });
 

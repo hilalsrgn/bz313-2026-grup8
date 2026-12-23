@@ -5,3 +5,4 @@ server/data-backup-*/
 *.log
 .env
 server/test/.data-*/
+client/test/ekranlar/

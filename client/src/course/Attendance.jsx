@@ -1,8 +1,18 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, ChevronRight, MapPin, QrCode, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronRight, Download, MapPin, QrCode, XCircle } from 'lucide-react';
 import { api, useApi } from '../api';
 import { Badge, Button, Card, Empty, ErrorBox, Field, Select, Spinner, cx, fmtDate } from '../components/ui';
+
+export const AttendanceExcelLink = ({ courseId, className }) => (
+  <a
+    href={`/api/courses/${courseId}/attendance.xlsx`}
+    download
+    className={cx('inline-flex items-center justify-center gap-2 rounded-lg bg-white px-3 py-2 text-sm font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50', className)}
+  >
+    <Download className="size-4" /> Yoklamayı Excel’e aktar
+  </a>
+);
 
 function TeacherAttendance({ course }) {
   const nav = useNavigate();
@@ -11,6 +21,7 @@ function TeacherAttendance({ course }) {
   const [startError, setStartError] = useState(null);
   const groups = course.groups ?? [];
   const [groupId, setGroupId] = useState('');
+  const [lessonNo, setLessonNo] = useState('');
 
   const start = async () => {
     setBusy(true);
@@ -18,7 +29,7 @@ function TeacherAttendance({ course }) {
     try {
       const { session } = await api(`/courses/${course.id}/attendance/sessions`, {
         method: 'POST',
-        body: { groupId: groupId ? Number(groupId) : null },
+        body: { groupId: groupId ? Number(groupId) : null, lessonNo: lessonNo ? Number(lessonNo) : null },
       });
       nav(`/attendance/${session.id}`);
     } catch (err) {
@@ -49,14 +60,25 @@ function TeacherAttendance({ course }) {
               </Select>
             </Field>
           )}
-          <Button onClick={start} loading={busy} size="lg" className={groups.length ? 'sm:mb-5' : 'w-full sm:w-auto'}>
+          <Field label="Kaçıncı yoklama?" hint="Aynı derste ikinci kez alıyorsan otomatik olarak 2. yoklama olur.">
+            <Select value={lessonNo} onChange={(e) => setLessonNo(e.target.value)}>
+              <option value="">Otomatik (bugünün sıradaki yoklaması)</option>
+              {Array.from({ length: Math.min(12, Math.max(2, course.weekly_hours ?? 4)) }, (_, i) => (
+                <option key={i} value={i + 1}>{i + 1}. yoklama</option>
+              ))}
+            </Select>
+          </Field>
+          <Button onClick={start} loading={busy} size="lg" className="shrink-0 sm:mb-5">
             <QrCode className="size-5" /> Yoklamayı başlat
           </Button>
         </div>
         <ErrorBox error={startError} className="mt-3" />
       </Card>
 
-      <h3 className="mb-3 font-semibold">Geçmiş yoklamalar</h3>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h3 className="font-semibold">Geçmiş yoklamalar</h3>
+        {data?.sessions.length > 0 && <AttendanceExcelLink courseId={course.id} />}
+      </div>
       {loading ? (
         <Spinner />
       ) : (
@@ -72,6 +94,7 @@ function TeacherAttendance({ course }) {
                     <div className="flex-1">
                       <div className="font-medium">
                         {fmtDate(s.started_at, true)}
+                        <span className="ml-2 text-xs font-normal text-slate-500">{s.lesson_no}. yoklama</span>
                         {s.group_name && <span className="ml-2 text-xs font-normal text-sky-700">{s.group_name}</span>}
                       </div>
                       <div className="flex items-center gap-2 text-xs text-slate-500">
@@ -112,7 +135,7 @@ function StudentAttendance({ course }) {
         <Card className={cx('text-center', danger ? 'bg-red-50 ring-red-200' : warn ? 'bg-amber-50 ring-amber-200' : '')}>
           <div className={cx('text-3xl font-bold tabular-nums', danger ? 'text-red-700' : warn ? 'text-amber-700' : 'text-slate-800')}>
             {absences}
-            {limit != null && <span className="text-base font-medium text-slate-400">/{limit}</span>}
+            {limit != null && <span className="text-base font-medium text-slate-500">/{limit}</span>}
           </div>
           <div className="text-xs text-slate-500">Devamsızlık</div>
         </Card>
@@ -122,13 +145,13 @@ function StudentAttendance({ course }) {
         </Card>
         <Card className="text-center">
           <div className="text-3xl font-bold tabular-nums text-slate-800">{total}</div>
-          <div className="text-xs text-slate-500">Toplam ders</div>
+          <div className="text-xs text-slate-500">Toplam yoklama</div>
         </Card>
       </div>
       {(danger || warn) && (
         <div className={cx('mb-5 flex items-center gap-2 rounded-lg px-3 py-2 text-sm', danger ? 'bg-red-50 text-red-800' : 'bg-amber-50 text-amber-800')}>
           <AlertTriangle className="size-4 shrink-0" />
-          {danger ? 'Devamsızlık sınırına ulaştın.' : 'Devamsızlık sınırına 1 ders kaldı.'}
+          {danger ? 'Devamsızlık sınırına ulaştın.' : 'Devamsızlık sınırına 1 yoklama kaldı.'}
         </div>
       )}
       {course.my_group && (
@@ -157,6 +180,7 @@ function StudentAttendance({ course }) {
               )}
               <span className="flex-1">
                 {fmtDate(s.started_at, true)}
+                <span className="ml-2 text-xs text-slate-500">{s.lesson_no}. yoklama</span>
                 {s.group_name && <span className="ml-2 text-xs text-sky-700">{s.group_name}</span>}
               </span>
               <span className="text-xs text-slate-500">

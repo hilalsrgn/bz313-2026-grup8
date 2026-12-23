@@ -1,7 +1,21 @@
-# ERÜ Havacılık Fakültesi Mobil Uygulaması
+# ERÜ Havacılık Fakültesi
 
 Erciyes Üniversitesi Havacılık ve Uzay Bilimleri Fakültesi için uygulamalı ders takip sistemi (BZ 313, Grup 8).
 Mobil ve masaüstünde çalışan, telefona kurulabilen bir **PWA**.
+
+## v0.4'te gelenler
+
+| Konu | Ne değişti |
+|---|---|
+| **Duyuru hedefi** | Öğretim elemanı ve yönetici duyuruyu **dersi alanlara**, **sınıfa** (hazırlık, 1–4) ya da **herkese** yayınlar; yalnızca hedefteki öğrenciler görür ve bildirim alır. Yeni **Duyurular** sayfası derse/sınıfa göre süzülür. |
+| **Excel'den öğrenci** | Ders → Öğrenciler & Rapor ya da Yönetim → Kullanıcılar → *Excel'den öğrenci ekle*. `.xlsx`, `.xls`, `.csv`; sütunlar başlıktan tanınır, önizleme gösterilir. Yeni hesapların geçici şifreleri bir kez indirilir, ilk girişte değiştirilir. |
+| **Google Forms** | Hazır form bağlantısı paylaşma; Yönetim → Ayarlar'dan OAuth istemci kimliği girilirse formu siteden oluşturma. İstemci kimliği alan adı ister (IP adresiyle çalışmaz). |
+| **Manuel görev kartı** | Yönetici derse doğrudan görev ekler; öğretim elemanı elle eklediği görevi kütüphaneye de kaydedebilir. |
+| **Yoklama Excel'i** | Hafta / tarih / saat / kaçıncı yoklama sütunlu `.xlsx` çizelge, süzülebilir kayıt listesi ve özet. Aynı gün alınan ikinci yoklama "2. yoklama" olur. |
+| **Ders** | Haftalık ders saati, ders düzenleme ve yanlış açılan dersi silme (öğrenci kaydı yoksa). |
+| **KVKK** | Aydınlatma metni (yönetici düzenler, değişince yeniden okutulur), "Verilerimi indir". Yoklamada koordinat artık saklanmaz, yalnızca uzaklık yazılır. Metin taslaktır, üniversitenin KVKK birimince onaylanmalıdır. |
+| **Sınıf bilgisi** | Kayıtta ve ilk girişte zorunlu; her yıl 1 Eylül'de kendiliğinden bir artar (4. sınıf 4'te kalır). |
+| **Kullanım kılavuzu** | `/kilavuz`: öğrenci, öğretim elemanı ve yönetici için; yazdırılabilir. |
 
 ## v0.3'te gelenler
 
@@ -45,7 +59,7 @@ npm run import-tasks -- --dir "C:\Users\...\Task kartlar elektronik"   # site ge
 | Modül | Ne yapıyor |
 |---|---|
 | **Görev teslimi** | Hoca pratik görev tanımlar → öğrenci kamerayla fotoğraf çekip yükler → hoca **onaylar / reddeder**, gerekirse fotoğrafın üzerine hatalı yeri **çizerek işaretler**. |
-| **Kalıcı arşiv (logbook)** | Kontrol edilmiş teslim **değiştirilemez ve silinemez** (veritabanı tetikleyicisiyle de kilitli). Öğrenci yalnızca kontrol edilmemiş teslimini geri çekebilir. |
+| **Kalıcı arşiv (logbook)** | Kontrol edilmiş teslim **değiştirilemez ve silinemez** (veritabanı tetikleyicisiyle de kilitli). Öğrenci yalnızca kontrol edilmemiş teslimini geri çekebilir. Tek istisna: yönetici kullanıcıyı tamamen silerse teslimleri de silinir. |
 | **Fotoğraf işleme** | Telefonda küçültülür, sunucuda **WebP**'ye çevrilir (en fazla 1600 px) ve küçük resmi üretilir. EXIF/konum verisi temizlenir. Fotoğraflara sadece öğrencinin kendisi ve dersin hocası erişebilir. |
 | **QR yoklama** | Hocanın ekranında **15 saniyede bir yenilenen** QR (TOTP mantığı, sır sunucuda kalır). Öğrenci uygulama içinden ya da telefonun kendi kamerasıyla okutur. |
 | **Suistimal önlemleri** | Konum doğrulama (Haversine, 3 binayı kapsayan 350 m kampüs çemberi), eski/paylaşılmış QR'ı reddetme (~30 sn geçerlilik), **aynı telefondan ikinci öğrencinin** yoklama vermesini engelleme, reddedilen denemelerin hocaya listelenmesi. GPS sorunu yaşayan öğrenciyi hoca elle ekleyebilir ("manuel" olarak işaretlenir). |
@@ -111,12 +125,17 @@ Ortam değişkenleri:
 
 ## Test
 
-```bash
-npm test
-```
+| Komut | Ne test eder |
+|---|---|
+| `npm test` | API + güvenlik + performans (ek kurulum gerekmez) |
+| `npm run test:api` | Sunucunun bütün işlevleri: giriş, görev, yoklama, duyuru, anket, Excel, rapor |
+| `npm run test:guvenlik` | Yetkisiz erişim, SQL injection, sahte oturum, CSRF, dosya yükleme, şifre deneme sınırı, SSRF… |
+| `npm run test:performans` | 150 öğrencinin aynı anda giriş yapması ve QR okutması |
+| `npm run test:ui` | Gerçek tarayıcıda ekranlar (Chrome + iPhone görünümü), XSS |
+| `npm run test:rapor` | Hepsini çalıştırır, `test-raporu/Test Raporu.pdf` dosyasını üretir |
 
-Uçtan uca API testi geçici bir veritabanı üzerinde çalışır: giriş/yetki, fotoğraf yükleme + WebP, kontrol sonrası kilit
-(silme/değiştirme reddi), sahte token, uzak konum ve aynı cihazdan ikinci öğrenci reddi, devamsızlık hesabı, anket ve CSV rapor.
+UI testi ve rapor için önce `npm run build`, ayrıca bilgisayarda Google Chrome ve bir kez `npx playwright-core install webkit` gerekir.
+Testler geçici bir veri klasöründe çalışır; gerçek veritabanına dokunmaz.
 
 ## Klasör yapısı (takım dağılımına göre)
 

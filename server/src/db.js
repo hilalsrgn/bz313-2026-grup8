@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { DATA_DIR } from './config.js';
+import { dayKey } from './time.js';
 
 export const db = new DatabaseSync(path.join(DATA_DIR, 'havacilik.db'));
 db.exec(`PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;`);
@@ -62,12 +63,22 @@ CREATE TABLE IF NOT EXISTS submissions (
 );
 CREATE INDEX IF NOT EXISTS idx_sub_task ON submissions(task_id, student_id);
 
-CREATE TRIGGER IF NOT EXISTS submissions_lock_update BEFORE UPDATE ON submissions
-WHEN OLD.status <> 'pending'
+-- Yöneticinin o anda sildiği kullanıcı (yalnızca silme işlemi sürerken doludur, bkz. routes/userdelete.js)
+CREATE TABLE IF NOT EXISTS user_deletions (user_id INTEGER PRIMARY KEY);
+
+-- Tek istisna kullanıcının tamamen silinmesi: öğrencinin teslimleri silinir; silinen hocanın kararı durur, adı boşalır.
+DROP TRIGGER IF EXISTS submissions_lock_update;
+CREATE TRIGGER submissions_lock_update BEFORE UPDATE ON submissions
+WHEN OLD.status <> 'pending' AND NOT (
+  NEW.reviewed_by IS NULL AND OLD.reviewed_by IN (SELECT user_id FROM user_deletions)
+  AND NEW.id = OLD.id AND NEW.task_id = OLD.task_id AND NEW.student_id = OLD.student_id AND NEW.photo = OLD.photo AND NEW.thumb = OLD.thumb
+  AND NEW.note IS OLD.note AND NEW.status = OLD.status AND NEW.feedback IS OLD.feedback AND NEW.markup IS OLD.markup
+  AND NEW.reviewed_at IS OLD.reviewed_at AND NEW.created_at = OLD.created_at)
 BEGIN SELECT RAISE(ABORT, 'Kontrol edilmiş teslim değiştirilemez'); END;
 
-CREATE TRIGGER IF NOT EXISTS submissions_lock_delete BEFORE DELETE ON submissions
-WHEN OLD.status <> 'pending'
+DROP TRIGGER IF EXISTS submissions_lock_delete;
+CREATE TRIGGER submissions_lock_delete BEFORE DELETE ON submissions
+WHEN OLD.status <> 'pending' AND OLD.student_id NOT IN (SELECT user_id FROM user_deletions)
 BEGIN SELECT RAISE(ABORT, 'Kontrol edilmiş teslim silinemez'); END;
 
 CREATE TABLE IF NOT EXISTS attendance_sessions (
@@ -108,13 +119,33 @@ CREATE TABLE IF NOT EXISTS attendance_attempts (
   created_at TEXT NOT NULL DEFAULT ${NOW}
 );
 
+-- Duyurunun hedefi: announcement_courses satırı varsa o derslerin öğrencileri, years doluysa o sınıflar,
+-- ikisi de yoksa herkes.
 CREATE TABLE IF NOT EXISTS announcements (
   id         INTEGER PRIMARY KEY,
-  course_id  INTEGER NOT NULL REFERENCES courses(id),
   author_id  INTEGER NOT NULL REFERENCES users(id),
   title      TEXT NOT NULL,
   body       TEXT NOT NULL,
+  years      TEXT,            -- JSON dizi, örn. [1,2] (0 = hazırlık)
   created_at TEXT NOT NULL DEFAULT ${NOW}
+);
+
+CREATE TABLE IF NOT EXISTS announcement_courses (
+  announcement_id INTEGER NOT NULL REFERENCES announcements(id) ON DELETE CASCADE,
+  course_id       INTEGER NOT NULL REFERENCES courses(id),
+  PRIMARY KEY (announcement_id, course_id)
+);
+CREATE INDEX IF NOT EXISTS idx_ann_course ON announcement_courses(course_id);
+
+CREATE TABLE IF NOT EXISTS settings (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+-- Çıkış yapılmış oturumlar (anahtarın süresi dolana kadar tutulur)
+CREATE TABLE IF NOT EXISTS revoked_sessions (
+  jti        TEXT PRIMARY KEY,
+  expires_at INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS polls (
@@ -225,9 +256,59 @@ addColumn('attendance_sessions', 'group_id', 'INTEGER REFERENCES course_groups(i
 addColumn('polls', 'kind', `TEXT NOT NULL DEFAULT 'choice'`);
 addColumn('polls', 'description', 'TEXT');
 addColumn('polls', 'due_at', 'TEXT');
+addColumn('polls', 'form_url', 'TEXT');           // Google Forms yanıt bağlantısı (kind = 'gform')
+addColumn('polls', 'form_edit_url', 'TEXT');      // Google Forms düzenleme bağlantısı (yalnızca öğretim elemanına)
+addColumn('users', 'class_year', 'INTEGER');      // 0 = hazırlık, 1-4
+addColumn('users', 'class_term', 'INTEGER');      // class_year'ın ait olduğu eğitim yılı (2026 = 2026-2027)
+addColumn('users', 'must_change_password', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('users', 'kvkk_version', 'INTEGER');    // onayladığı aydınlatma metni sürümü
+addColumn('users', 'kvkk_at', 'TEXT');
+addColumn('courses', 'weekly_hours', 'INTEGER');
+addColumn('attendance_sessions', 'lesson_no', 'INTEGER'); // aynı gün içinde kaçıncı yoklama
 db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_card ON tasks(course_id, card_no) WHERE card_no IS NOT NULL`);
+// Eğitim yılı 1 Eylül'de başlar (Türkiye saati): 8 ay geri gidince takvim yılı = eğitim yılının ilk yılı
+export const TERM_SQL = `CAST(strftime('%Y','now','+3 hours','start of month','-8 months') AS INTEGER)`;
+db.exec(`
+  UPDATE users SET class_term = ${TERM_SQL} WHERE class_year IS NOT NULL AND class_term IS NULL;
+  CREATE TRIGGER IF NOT EXISTS users_class_term_insert AFTER INSERT ON users WHEN NEW.class_year IS NOT NULL
+  BEGIN UPDATE users SET class_term = ${TERM_SQL} WHERE id = NEW.id; END;
+  CREATE TRIGGER IF NOT EXISTS users_class_term_update AFTER UPDATE OF class_year ON users WHEN NEW.class_year IS NOT NULL
+  BEGIN UPDATE users SET class_term = ${TERM_SQL} WHERE id = NEW.id; END;`);
 // Dersin sahibi her zaman öğretim elemanı listesinde de olsun
 db.exec(`INSERT OR IGNORE INTO course_teachers (course_id, teacher_id) SELECT id, teacher_id FROM courses`);
+
+// v0.4: duyurular tek derse bağlı olmaktan çıktı (herkes / sınıf / bir veya birden çok ders)
+if (db.prepare('PRAGMA table_info(announcements)').all().some((c) => c.name === 'course_id')) {
+  tx(() => {
+    db.exec(`
+      CREATE TABLE announcements_new (
+        id INTEGER PRIMARY KEY, author_id INTEGER NOT NULL REFERENCES users(id), title TEXT NOT NULL, body TEXT NOT NULL,
+        years TEXT, created_at TEXT NOT NULL DEFAULT ${NOW});
+      INSERT INTO announcements_new (id, author_id, title, body, created_at) SELECT id, author_id, title, body, created_at FROM announcements;
+      CREATE TEMP TABLE ann_map AS SELECT id, course_id FROM announcements;
+      DELETE FROM announcement_courses;
+      DROP TABLE announcements;
+      ALTER TABLE announcements_new RENAME TO announcements;
+      INSERT INTO announcement_courses (announcement_id, course_id) SELECT id, course_id FROM ann_map;
+      DROP TABLE ann_map;`);
+  });
+}
+
+// Eski yoklamalara "günün kaçıncı yoklaması" bilgisini ver
+{
+  const old = db.prepare('SELECT id, course_id, group_id, started_at, lesson_no FROM attendance_sessions ORDER BY id').all();
+  if (old.some((s) => s.lesson_no === null)) {
+    const seen = new Map();
+    tx(() => {
+      for (const s of old) {
+        const key = `${s.course_id}/${s.group_id ?? 0}/${dayKey(s.started_at)}`;
+        const no = s.lesson_no ?? (seen.get(key) ?? 0) + 1;
+        seen.set(key, Math.max(no, seen.get(key) ?? 0));
+        if (s.lesson_no === null) db.prepare('UPDATE attendance_sessions SET lesson_no = ? WHERE id = ?').run(no, s.id);
+      }
+    });
+  }
+}
 
 const cache = new Map();
 function stmt(sql) {

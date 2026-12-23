@@ -6,6 +6,7 @@ import { requireRole } from '../auth.js';
 import { loadCourse, loadCourseAsTeacher, sessionAppliesSql, sessionEnrolledSql } from '../access.js';
 import { currentToken, verifyToken } from '../totp.js';
 import { haversine } from '../geo.js';
+import { dayKey } from '../time.js';
 import { CAMPUS, QR_STEP_MS, SESSION_MAX_HOURS } from '../config.js';
 
 const r = Router();
@@ -18,6 +19,23 @@ function loadSessionAsTeacher(id, user) {
   if (!s) throw new HttpError(404, 'Yoklama oturumu bulunamadı');
   const course = loadCourseAsTeacher(s.course_id, user);
   return { session: s, course };
+}
+
+/** Aynı gün, aynı kitle için açılacak sıradaki yoklamanın numarası (1. ders saati, 2. ders saati …) */
+function nextLessonNo(courseId, groupId) {
+  const today = dayKey(new Date());
+  const rows = all(
+    `SELECT started_at, lesson_no FROM attendance_sessions
+     WHERE course_id = ? AND (group_id IS NULL OR group_id = ?) AND started_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')`,
+    courseId, groupId,
+  );
+  return Math.min(12, 1 + Math.max(0, ...rows.filter((s) => dayKey(s.started_at) === today).map((s) => s.lesson_no ?? 1)));
+}
+
+function lessonNo(v) {
+  const n = num(v);
+  if (n === null || !Number.isInteger(n) || n < 1 || n > 12) throw new HttpError(400, 'Yoklama sırası 1-12 arası olmalı');
+  return n;
 }
 
 // ---- Hoca: oturum yönetimi ----
@@ -38,11 +56,19 @@ r.post('/courses/:id/attendance/sessions', (req, res) => {
 
   // Konum doğrulaması her zaman 3 binayı kapsayan sabit kampüs çemberine göre yapılır
   const { lastInsertRowid } = run(
-    `INSERT INTO attendance_sessions (course_id, teacher_id, secret, lat, lng, accuracy, radius_m, group_id)
-     VALUES (?, ?, ?, ?, ?, NULL, ?, ?)`,
+    `INSERT INTO attendance_sessions (course_id, teacher_id, secret, lat, lng, accuracy, radius_m, group_id, lesson_no)
+     VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
     course.id, req.user.id, crypto.randomBytes(32).toString('hex'), CAMPUS.lat, CAMPUS.lng, CAMPUS.radiusM, groupId,
+    req.body?.lessonNo ? lessonNo(req.body.lessonNo) : nextLessonNo(course.id, groupId),
   );
   res.status(201).json({ session: sessionOut(get('SELECT * FROM attendance_sessions WHERE id = ?', lastInsertRowid)) });
+});
+
+// Yanlış numaralanan yoklamanın sırasını düzelt (ör. 1. yoklama kazara kapatılıp yeniden açıldıysa)
+r.put('/attendance/sessions/:id', (req, res) => {
+  const { session: s } = loadSessionAsTeacher(req.params.id, req.user);
+  run('UPDATE attendance_sessions SET lesson_no = ? WHERE id = ?', lessonNo(req.body?.lessonNo), s.id);
+  res.json({ ok: true });
 });
 
 r.get('/attendance/sessions/:id', (req, res) => {
@@ -70,7 +96,7 @@ r.get('/attendance/sessions/:id', (req, res) => {
   );
   res.json({
     session: { ...sessionOut(s), expired: !s.ended_at && isExpired(s) },
-    course: { id: course.id, name: course.name },
+    course: { id: course.id, name: course.name, weekly_hours: course.weekly_hours },
     group,
     records,
     absent,
@@ -150,15 +176,17 @@ r.post('/attendance/check-in', requireRole('student'), (req, res) => {
     fail(409, 'Aynı cihazdan ikinci öğrenci', 'Bu cihazdan bu derste başka bir öğrenci yoklama verdi. Her öğrenci kendi telefonunu kullanmalı.');
   }
 
-  const lat = num(b.lat);
-  const lng = num(b.lng);
+  // Dünya üzerinde olmayan değer (ör. 1e308) "konum yok" sayılır; yoksa uzaklık hesaplanamaz ve kontrol atlanırdı
+  const inRange = (v, max) => (v !== null && Math.abs(v) <= max ? v : null);
+  const lat = inRange(num(b.lat), 90);
+  const lng = inRange(num(b.lng), 180);
   let distance = null;
   if (s.lat !== null && s.lng !== null) {
     if (lat === null || lng === null) {
       fail(400, 'Konum yok', 'Konum bilgisi alınamadı. Konum iznini açıp tekrar dene.');
     }
     distance = Math.round(haversine(s.lat, s.lng, lat, lng));
-    if (distance > s.radius_m) {
+    if (!(distance <= s.radius_m)) {
       fail(
         403, 'Konum dışında',
         `Kampüs alanının dışındasın (merkeze yaklaşık ${distance} m, izin verilen ${s.radius_m} m). Fakülte binalarından birinde olduğundan emin ol.`,
@@ -168,9 +196,10 @@ r.post('/attendance/check-in', requireRole('student'), (req, res) => {
   }
 
   run(
-    `INSERT INTO attendance_records (session_id, student_id, method, lat, lng, accuracy, distance_m, device_id, ip)
-     VALUES (?, ?, 'qr', ?, ?, ?, ?, ?, ?)`,
-    s.id, req.user.id, lat, lng, num(b.accuracy), distance, deviceId, req.ip ?? null,
+    `INSERT INTO attendance_records (session_id, student_id, method, accuracy, distance_m, device_id, ip)
+     VALUES (?, ?, 'qr', ?, ?, ?, ?)`,
+    // KVKK veri minimizasyonu: koordinat saklanmaz, yalnızca kampüs merkezine uzaklık yazılır
+    s.id, req.user.id, num(b.accuracy), distance, deviceId, req.ip ?? null,
   );
   res.json({ ok: true, courseName: course.name, courseId: course.id, distance });
 });
@@ -181,7 +210,7 @@ r.get('/courses/:id/attendance', (req, res) => {
   const { course, isTeacher } = loadCourse(req.params.id, req.user);
   if (isTeacher) {
     const sessions = all(
-      `SELECT a.id, a.started_at, a.ended_at, a.radius_m, (a.lat IS NOT NULL) AS has_location, a.group_id,
+      `SELECT a.id, a.started_at, a.ended_at, a.lesson_no, a.radius_m, (a.lat IS NOT NULL) AS has_location, a.group_id,
         g.name AS group_name, ${sessionEnrolledSql('a')} AS enrolled,
         (SELECT COUNT(*) FROM attendance_records r WHERE r.session_id = a.id) AS attended
        FROM attendance_sessions a LEFT JOIN course_groups g ON g.id = a.group_id
@@ -189,10 +218,10 @@ r.get('/courses/:id/attendance', (req, res) => {
       course.id,
     ).map((s) => ({ ...s, expired: !s.ended_at && isExpired(s) }));
     const enrolled = get('SELECT COUNT(*) AS n FROM enrollments WHERE course_id = ?', course.id).n;
-    return res.json({ sessions, enrolled });
+    return res.json({ sessions, enrolled, weeklyHours: course.weekly_hours });
   }
   const sessions = all(
-    `SELECT a.id, a.started_at, a.ended_at, r.method, r.created_at AS checked_in_at, g.name AS group_name
+    `SELECT a.id, a.started_at, a.ended_at, a.lesson_no, r.method, r.created_at AS checked_in_at, g.name AS group_name
      FROM attendance_sessions a
      LEFT JOIN attendance_records r ON r.session_id = a.id AND r.student_id = ?
      LEFT JOIN course_groups g ON g.id = a.group_id

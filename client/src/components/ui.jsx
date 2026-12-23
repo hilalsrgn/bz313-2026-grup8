@@ -50,6 +50,17 @@ export const Input = ({ className, ...p }) => <input className={cx(INPUT, classN
 export const Textarea = ({ className, ...p }) => <textarea className={cx(INPUT, 'min-h-24', className)} {...p} />;
 export const Select = ({ className, ...p }) => <select className={cx(INPUT, className)} {...p} />;
 
+export const CLASS_YEARS = [0, 1, 2, 3, 4];
+export const classLabel = (y) => (y === null || y === undefined ? '' : y === 0 ? 'Hazırlık' : `${y}. sınıf`);
+export const ClassSelect = ({ value, onChange, ...p }) => (
+  <Select value={value ?? ''} onChange={(e) => onChange(e.target.value)} {...p}>
+    <option value="">Sınıf seçin…</option>
+    {CLASS_YEARS.map((y) => (
+      <option key={y} value={y}>{classLabel(y)}</option>
+    ))}
+  </Select>
+);
+
 const TONES = {
   gray: 'bg-slate-100 text-slate-700',
   blue: 'bg-sky-100 text-sky-800',

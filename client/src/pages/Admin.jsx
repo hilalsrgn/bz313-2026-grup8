@@ -1,15 +1,21 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  AlertTriangle, BookOpen, ClipboardList, Download, FileText, FileUp, Image, KeyRound, MapPin, Megaphone, Plus, QrCode,
+  AlertTriangle, BookOpen, ClipboardList, FileSpreadsheet, FileText, FileUp, Image, KeyRound, MapPin, Pencil, Plus, QrCode,
   ShieldAlert, Trash2, UserPlus, Users, X,
 } from 'lucide-react';
 import { api, fileUrl, useApi } from '../api';
+import { useAuth } from '../auth';
+import CourseFormModal from '../components/CourseFormModal';
 import ReviewModal from '../components/ReviewModal';
+import StudentImportModal from '../components/StudentImportModal';
 import SubmissionCard from '../components/SubmissionCard';
-import { ImportTasksModal } from '../components/TaskForms';
+import { ImportTasksModal, TaskFormModal } from '../components/TaskForms';
+import { AttendanceExcelLink } from '../course/Attendance';
+import AdminSettings from './AdminSettings';
+import AnnouncementsPage from './AnnouncementsPage';
 import {
-  Badge, Button, Card, Empty, ErrorBox, Field, Input, Modal, Select, Spinner, Textarea, cx, fmtDate,
+  Badge, Button, Card, ClassSelect, Empty, ErrorBox, Field, Input, Modal, Select, Spinner, Textarea, classLabel, cx, fmtDate,
 } from '../components/ui';
 
 const TABS = [
@@ -21,6 +27,7 @@ const TABS = [
   ['duyurular', 'Duyurular'],
   ['dersler', 'Dersler & öğretim elemanları'],
   ['kullanicilar', 'Kullanıcılar'],
+  ['ayarlar', 'Ayarlar & KVKK'],
 ];
 
 export default function Admin() {
@@ -32,7 +39,7 @@ export default function Admin() {
       <h1 className="mb-1 text-xl font-semibold">Yönetim paneli</h1>
       <p className="mb-4 text-sm text-slate-500">Tüm dersler, yoklamalar, görevler, teslimler ve duyurular tek yerde.</p>
       <div className="-mx-4 mb-5 overflow-x-auto px-4">
-        <div className="flex w-max gap-1 rounded-xl bg-slate-200/70 p-1">
+        <div className="flex w-max gap-1 rounded-xl bg-slate-200/70 p-1 sm:w-fit sm:max-w-full sm:flex-wrap">
           {TABS.map(([k, label]) => (
             <button
               key={k}
@@ -52,16 +59,17 @@ export default function Admin() {
       {tab === 'teslimler' && <SubmissionsTab courses={courses.data?.courses ?? []} />}
       {tab === 'kartlar' && <LibraryTab />}
       {tab === 'gorevler' && <TasksTab courses={courses.data?.courses ?? []} />}
-      {tab === 'duyurular' && <AnnouncementsTab courses={courses.data?.courses ?? []} />}
+      {tab === 'duyurular' && <AnnouncementsPage title={null} />}
       {tab === 'dersler' && <CoursesTab courses={courses} />}
-      {tab === 'kullanicilar' && <UsersTab />}
+      {tab === 'kullanicilar' && <UsersTab courses={courses.data?.courses ?? []} />}
+      {tab === 'ayarlar' && <AdminSettings />}
     </div>
   );
 }
 
 function CourseFilter({ courses, value, onChange, all = 'Tüm dersler' }) {
   return (
-    <Select value={value} onChange={(e) => onChange(e.target.value)} className="sm:w-64">
+    <Select aria-label="Ders seç" value={value} onChange={(e) => onChange(e.target.value)} className="sm:w-64">
       <option value="">{all}</option>
       {courses.map((c) => (
         <option key={c.id} value={c.id}>
@@ -176,12 +184,9 @@ function AttendanceTab({ courses }) {
           <input type="checkbox" checked={onlyRisk} onChange={(e) => setOnlyRisk(e.target.checked)} /> Sınıra yakın / aşan
         </label>
         {courseId && (
-          <a href={`/api/courses/${courseId}/report.csv`} className="sm:ml-auto">
-            <Button variant="secondary" size="sm">
-              <Download className="size-4" /> Excel (CSV)
-            </Button>
-          </a>
+          <AttendanceExcelLink courseId={courseId} className="sm:ml-auto" />
         )}
+        {!courseId && <span className="text-xs text-slate-500 sm:ml-auto">Excel’e aktarmak için ders seç</span>}
       </div>
       {loading ? (
         <Spinner />
@@ -229,7 +234,7 @@ function AttendanceTab({ courses }) {
                       </td>
                       <td className={cx('px-3 py-2 text-right font-semibold tabular-nums', over ? 'text-red-700' : near ? 'text-amber-700' : '')}>
                         {r.absences}
-                        {r.limit != null && <span className="font-normal text-slate-400">/{r.limit}</span>}
+                        {r.limit != null && <span className="font-normal text-slate-500">/{r.limit}</span>}
                         {over && <AlertTriangle className="ml-1 inline size-4" />}
                       </td>
                     </tr>
@@ -254,7 +259,7 @@ function AttendanceTab({ courses }) {
                           {s.group_name && <span className="ml-1.5 text-xs font-normal text-sky-700">({s.group_name})</span>}
                         </div>
                         <div className="text-xs text-slate-500">
-                          {fmtDate(s.started_at, true)} · {s.teacher_name}
+                          {fmtDate(s.started_at, true)} · {s.lesson_no}. yoklama · {s.teacher_name}
                         </div>
                       </div>
                       {s.open && <Badge tone="blue">Devam ediyor</Badge>}
@@ -298,7 +303,7 @@ function SubmissionsTab({ courses }) {
           setSearch(q.trim());
         }}
       >
-        <Select value={status} onChange={(e) => setStatus(e.target.value)} className="sm:w-48">
+        <Select aria-label="Duruma göre filtrele" value={status} onChange={(e) => setStatus(e.target.value)} className="sm:w-48">
           <option value="">Tüm durumlar</option>
           <option value="pending">Kontrol bekleyen</option>
           <option value="approved">Onaylanan</option>
@@ -362,7 +367,8 @@ function SubmissionsTab({ courses }) {
 function TasksTab({ courses }) {
   const [courseId, setCourseId] = useState('');
   const [q, setQ] = useState('');
-  const { data, error, loading } = useApi(`/admin/tasks${courseId ? `?courseId=${courseId}` : ''}`);
+  const [adding, setAdding] = useState(false);
+  const { data, error, loading, reload } = useApi(`/admin/tasks${courseId ? `?courseId=${courseId}` : ''}`);
   const needle = q.trim().toLocaleLowerCase('tr-TR');
   const tasks = (data?.tasks ?? []).filter(
     (t) => !needle || `${t.card_no ?? ''} ${t.title} ${t.course_name}`.toLocaleLowerCase('tr-TR').includes(needle),
@@ -372,7 +378,22 @@ function TasksTab({ courses }) {
       <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
         <CourseFilter courses={courses} value={courseId} onChange={setCourseId} />
         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Görev ara (TK-22, emniyet teli…)" />
+        <Button onClick={() => setAdding(true)} className="shrink-0">
+          <Plus className="size-4" /> Manuel görev kartı ekle
+        </Button>
       </div>
+      {adding && (
+        <TaskFormModal
+          courses={courses}
+          course={courses.find((c) => String(c.id) === courseId)}
+          open
+          onClose={() => setAdding(false)}
+          onSaved={() => {
+            setAdding(false);
+            reload();
+          }}
+        />
+      )}
       {loading ? (
         <Spinner />
       ) : error ? (
@@ -446,7 +467,7 @@ function LibraryTab() {
       <div className="mb-4 flex flex-col gap-2 sm:flex-row">
         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Kart ara" />
         <Button variant="secondary" onClick={() => setEditing('new')} className="shrink-0">
-          <Plus className="size-4" /> Kart ekle
+          <Plus className="size-4" /> Manuel kart ekle
         </Button>
         <Button onClick={() => setImporting(true)} className="shrink-0">
           <FileUp className="size-4" /> PDF yükle
@@ -551,117 +572,12 @@ function CardModal({ card, onClose, onSaved }) {
   );
 }
 
-// ---------------- Duyurular ----------------
-
-function AnnouncementsTab({ courses }) {
-  const { data, error, loading, reload } = useApi('/admin/announcements');
-  const [form, setForm] = useState({ courseIds: [], title: '', body: '' });
-  const [busy, setBusy] = useState(false);
-  const [formError, setFormError] = useState(null);
-  const [open, setOpen] = useState(false);
-
-  const toggle = (id) =>
-    setForm((f) => ({ ...f, courseIds: f.courseIds.includes(id) ? f.courseIds.filter((x) => x !== id) : [...f.courseIds, id] }));
-
-  const submit = async (e) => {
-    e.preventDefault();
-    if (!form.courseIds.length) return setFormError(new Error('En az bir ders seçin'));
-    setBusy(true);
-    setFormError(null);
-    try {
-      for (const id of form.courseIds) {
-        await api(`/courses/${id}/announcements`, { method: 'POST', body: { title: form.title, body: form.body } });
-      }
-      setForm({ courseIds: [], title: '', body: '' });
-      setOpen(false);
-      reload();
-    } catch (err) {
-      setFormError(err);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const remove = async (a) => {
-    if (!confirm(`"${a.title}" duyurusu silinsin mi?`)) return;
-    await api(`/admin/announcements/${a.id}`, { method: 'DELETE' }).catch((e) => alert(e.message));
-    reload();
-  };
-
-  return (
-    <div>
-      <div className="mb-4 flex justify-end">
-        <Button size="sm" onClick={() => setOpen(true)}>
-          <Plus className="size-4" /> Duyuru yayınla
-        </Button>
-      </div>
-      {loading ? (
-        <Spinner />
-      ) : error ? (
-        <ErrorBox error={error} />
-      ) : data.announcements.length === 0 ? (
-        <Empty icon={Megaphone} title="Henüz duyuru yok" />
-      ) : (
-        <div className="space-y-3">
-          {data.announcements.map((a) => (
-            <Card key={a.id}>
-              <div className="mb-1 flex items-center justify-between gap-2 text-xs text-slate-500">
-                <Link to={`/courses/${a.course_id}?tab=duyurular`} className="font-medium text-sky-700 hover:underline">
-                  {a.course_name}
-                </Link>
-                <span className="flex items-center gap-2">
-                  {a.author_name} · {fmtDate(a.created_at)}
-                  <button onClick={() => remove(a)} className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600" title="Sil">
-                    <Trash2 className="size-4" />
-                  </button>
-                </span>
-              </div>
-              <div className="font-medium">{a.title}</div>
-              <p className="whitespace-pre-wrap text-sm text-slate-600">{a.body}</p>
-            </Card>
-          ))}
-        </div>
-      )}
-      <Modal open={open} onClose={() => setOpen(false)} title="Duyuru yayınla">
-        <form onSubmit={submit} className="space-y-4">
-          <Field label="Dersler" hint="Seçilen derslerin öğrencilerine bildirim gider.">
-            <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-slate-200 p-2">
-              <label className="flex items-center gap-2 text-sm font-medium">
-                <input
-                  type="checkbox"
-                  checked={courses.length > 0 && form.courseIds.length === courses.length}
-                  onChange={(e) => setForm((f) => ({ ...f, courseIds: e.target.checked ? courses.map((c) => c.id) : [] }))}
-                />
-                Tümü
-              </label>
-              {courses.map((c) => (
-                <label key={c.id} className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" checked={form.courseIds.includes(c.id)} onChange={() => toggle(c.id)} /> {c.name}
-                </label>
-              ))}
-            </div>
-          </Field>
-          <Field label="Başlık">
-            <Input value={form.title} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} required maxLength={150} />
-          </Field>
-          <Field label="Metin">
-            <Textarea value={form.body} onChange={(e) => setForm((f) => ({ ...f, body: e.target.value }))} required maxLength={5000} />
-          </Field>
-          <ErrorBox error={formError} />
-          <Button type="submit" loading={busy} className="w-full">
-            Yayınla
-          </Button>
-        </form>
-      </Modal>
-    </div>
-  );
-}
-
 // ---------------- Dersler & hocalar ----------------
 
 function CoursesTab({ courses }) {
   const teachers = useApi('/admin/users?role=teacher');
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState(null);
   const { data, error, loading, reload } = courses;
 
   const addTeacher = async (c, teacherId) => {
@@ -697,8 +613,11 @@ function CoursesTab({ courses }) {
                   <Link to={`/courses/${c.id}`} className="font-semibold hover:text-sky-700">
                     {c.name}
                   </Link>
+                  <button onClick={() => setEditing(c)} className="ml-1 rounded p-1 align-middle text-slate-400 hover:bg-slate-100 hover:text-slate-700" title="Dersi düzenle" aria-label="Dersi düzenle">
+                    <Pencil className="size-3.5" />
+                  </button>
                   <div className="text-xs text-slate-500">
-                    {[c.code, c.term, `Katılım kodu: ${c.join_code}`, c.group_names && `Gruplar: ${c.group_names}`].filter(Boolean).join(' · ')}
+                    {[c.code, c.term, c.weekly_hours && `Haftada ${c.weekly_hours} saat`, `Katılım kodu: ${c.join_code}`, c.group_names && `Gruplar: ${c.group_names}`].filter(Boolean).join(' · ')}
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-1">
@@ -720,7 +639,7 @@ function CoursesTab({ courses }) {
                   <span key={t.id} className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-sky-800 ring-1 ring-sky-200">
                     {t.name}
                     {t.id === c.teacher_id ? (
-                      <span className="text-[10px] text-sky-600">(sorumlu)</span>
+                      <span className="text-[10px] text-sky-800">(sorumlu)</span>
                     ) : (
                       <button onClick={() => removeTeacher(c, t)} className="text-sky-400 hover:text-red-600" title="Çıkar">
                         <X className="size-3.5" />
@@ -728,7 +647,7 @@ function CoursesTab({ courses }) {
                     )}
                   </span>
                 ))}
-                <Select value="" onChange={(e) => addTeacher(c, e.target.value)} className="w-auto py-1 text-xs">
+                <Select aria-label={`${c.name}: öğretim elemanı ekle`} value="" onChange={(e) => addTeacher(c, e.target.value)} className="w-auto py-1 text-xs">
                   <option value="">+ Öğretim elemanı ekle…</option>
                   {(teachers.data?.users ?? [])
                     .filter((t) => !c.teachers.some((x) => x.id === t.id))
@@ -744,11 +663,25 @@ function CoursesTab({ courses }) {
         </div>
       )}
       {creating && (
-        <CreateCourseModal
+        <CourseFormModal
           teachers={teachers.data?.users ?? []}
           onClose={() => setCreating(false)}
-          onCreated={() => {
+          onSaved={() => {
             setCreating(false);
+            reload();
+          }}
+        />
+      )}
+      {editing && (
+        <CourseFormModal
+          course={editing}
+          onClose={() => setEditing(null)}
+          onDeleted={() => {
+            setEditing(null);
+            reload();
+          }}
+          onSaved={() => {
+            setEditing(null);
             reload();
           }}
         />
@@ -757,65 +690,12 @@ function CoursesTab({ courses }) {
   );
 }
 
-function CreateCourseModal({ teachers, onClose, onCreated }) {
-  const [form, setForm] = useState({ name: '', code: '', term: '', absenceLimit: '', teacherId: '' });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
-  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
-  const submit = async (e) => {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      await api('/courses', { method: 'POST', body: { ...form, teacherId: form.teacherId ? Number(form.teacherId) : undefined } });
-      onCreated();
-    } catch (err) {
-      setError(err);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Modal open onClose={onClose} title="Yeni ders">
-      <form onSubmit={submit} className="space-y-4">
-        <Field label="Ders adı">
-          <Input value={form.name} onChange={set('name')} required />
-        </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Ders kodu">
-            <Input value={form.code} onChange={set('code')} />
-          </Field>
-          <Field label="Dönem">
-            <Input value={form.term} onChange={set('term')} placeholder="2026-2027 Güz" />
-          </Field>
-        </div>
-        <Field label="Sorumlu öğretim elemanı">
-          <Select value={form.teacherId} onChange={set('teacherId')} required>
-            <option value="">Seçin…</option>
-            {teachers.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="Devamsızlık sınırı (ders sayısı)">
-          <Input type="number" min="0" max="100" value={form.absenceLimit} onChange={set('absenceLimit')} />
-        </Field>
-        <ErrorBox error={error} />
-        <Button type="submit" loading={busy} className="w-full">
-          Dersi oluştur
-        </Button>
-      </form>
-    </Modal>
-  );
-}
-
 // ---------------- Kullanıcılar ----------------
 
 const ROLE = { admin: ['Yönetici', 'red'], teacher: ['Öğretim elemanı', 'blue'], student: ['Öğrenci', 'gray'] };
 
-function UsersTab() {
+function UsersTab({ courses }) {
+  const [importing, setImporting] = useState(false);
   const [role, setRole] = useState('');
   const [q, setQ] = useState('');
   const [search, setSearch] = useState('');
@@ -834,7 +714,7 @@ function UsersTab() {
           setSearch(q.trim());
         }}
       >
-        <Select value={role} onChange={(e) => setRole(e.target.value)} className="sm:w-48">
+        <Select aria-label="Role göre filtrele" value={role} onChange={(e) => setRole(e.target.value)} className="sm:w-48">
           <option value="">Tüm roller</option>
           <option value="teacher">Öğretim elemanı</option>
           <option value="student">Öğrenci</option>
@@ -847,7 +727,11 @@ function UsersTab() {
         <Button onClick={() => setEditing('new')} className="shrink-0">
           <UserPlus className="size-4" /> Kullanıcı ekle
         </Button>
+        <Button variant="secondary" onClick={() => setImporting(true)} className="shrink-0">
+          <FileSpreadsheet className="size-4" /> Excel’den öğrenci ekle
+        </Button>
       </form>
+      {importing && <StudentImportModal courses={courses} onClose={() => setImporting(false)} onDone={reload} />}
       {loading ? (
         <Spinner />
       ) : error ? (
@@ -862,7 +746,7 @@ function UsersTab() {
                 <div className="truncate text-xs text-slate-500">
                   {u.email}
                   {u.student_no && ` · ${u.student_no}`}
-                  {u.role === 'student' && ` · ${u.course_count} ders`}
+                  {u.role === 'student' && ` · ${classLabel(u.class_year) || 'Sınıf girilmemiş'} · ${u.course_count} ders`}
                   {u.role === 'teacher' && ` · ${u.teaching_count} ders`}
                 </div>
               </div>
@@ -889,11 +773,13 @@ function UsersTab() {
 }
 
 function UserModal({ user, onClose, onSaved }) {
+  const { user: me } = useAuth();
   const [form, setForm] = useState({
     role: user?.role ?? 'teacher',
     name: user?.name ?? '',
     email: user?.email ?? '',
     studentNo: user?.student_no ?? '',
+    classYear: user?.class_year ?? '',
     password: '',
   });
   const [busy, setBusy] = useState(false);
@@ -906,6 +792,27 @@ function UserModal({ user, onClose, onSaved }) {
     try {
       if (user) await api(`/admin/users/${user.id}`, { method: 'PUT', body: form });
       else await api('/admin/users', { method: 'POST', body: form });
+      onSaved();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const n = await api(`/admin/users/${user.id}/records`);
+      const lost = [n.attendance && `${n.attendance} yoklama`, n.submissions && `${n.submissions} görev teslimi (fotoğraflarıyla)`, n.polls && `${n.polls} anket yanıtı`].filter(Boolean);
+      const text = [
+        `${user.name} (${user.student_no || user.email}) kalıcı olarak silinsin mi?`,
+        lost.length > 0 && `Şu kayıtları da silinir: ${lost.join(', ')}.`,
+        n.courses > 0 && `Sorumlu olduğu ${n.courses} ders silinmez; dersin diğer öğretim elemanına, yoksa size geçer.`,
+        'Bu işlem geri alınamaz.',
+      ].filter(Boolean).join('\n\n');
+      if (!confirm(text)) return;
+      await api(`/admin/users/${user.id}`, { method: 'DELETE' });
       onSaved();
     } catch (err) {
       setError(err);
@@ -936,6 +843,11 @@ function UserModal({ user, onClose, onSaved }) {
             <Input value={form.studentNo} onChange={set('studentNo')} required />
           </Field>
         )}
+        {form.role === 'student' && (
+          <Field label="Sınıf">
+            <ClassSelect value={form.classYear} onChange={(classYear) => setForm((f) => ({ ...f, classYear }))} required={!user} />
+          </Field>
+        )}
         <Field label={user ? 'Yeni şifre (boş bırakılırsa değişmez)' : 'Şifre'}>
           <Input type="text" value={form.password} onChange={set('password')} minLength={6} required={!user} autoComplete="new-password" />
         </Field>
@@ -943,6 +855,14 @@ function UserModal({ user, onClose, onSaved }) {
         <Button type="submit" loading={busy} className="w-full">
           Kaydet
         </Button>
+        {user && user.id !== me.id && (
+          <div className="border-t border-slate-200 pt-3">
+            <button type="button" onClick={remove} disabled={busy} className="inline-flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50">
+              <Trash2 className="size-4" /> Kullanıcıyı sil
+            </button>
+            <p className="mt-1 px-2 text-xs text-slate-500">Hesap, bütün kayıtlarıyla birlikte kalıcı olarak silinir.</p>
+          </div>
+        )}
       </form>
     </Modal>
   );

@@ -1,8 +1,10 @@
 import { useState } from 'react';
-import { Download, Layers, Pencil, Plus, Search, Trash2, UserMinus, Users } from 'lucide-react';
+import { FileSpreadsheet, Layers, Pencil, Plus, Search, Trash2, UserMinus, Users } from 'lucide-react';
 import { api, useApi } from '../api';
+import StudentImportModal from '../components/StudentImportModal';
 import SubmissionCard from '../components/SubmissionCard';
-import { Button, Card, Empty, ErrorBox, Input, Modal, Select, Spinner, cx } from '../components/ui';
+import { AttendanceExcelLink } from './Attendance';
+import { Button, Card, Empty, ErrorBox, Input, Modal, Select, Spinner, classLabel, cx } from '../components/ui';
 
 function StudentDetail({ course, student, onClose }) {
   const { data, loading, error } = useApi(`/courses/${course.id}/students/${student.id}/submissions`);
@@ -110,6 +112,7 @@ export default function Report({ course }) {
     await api(`/courses/${course.id}/students/${s.id}/group`, { method: 'PUT', body: { groupId: groupId ? Number(groupId) : null } }).catch((e) => alert(e.message));
     reloadAll();
   };
+  const [importing, setImporting] = useState(false);
   const [q, setQ] = useState('');
   const [detail, setDetail] = useState(null);
 
@@ -135,20 +138,17 @@ export default function Report({ course }) {
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Öğrenci ara (ad veya numara)" className="pl-9" />
         </div>
-        <a
-          href={`/api/courses/${course.id}/report.csv`}
-          download
-          className="inline-flex items-center justify-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50"
-        >
-          <Download className="size-4" /> Excel’e aktar (CSV)
-        </a>
+        <Button size="sm" onClick={() => setImporting(true)}>
+          <FileSpreadsheet className="size-4" /> Excel’den öğrenci ekle
+        </Button>
+        <AttendanceExcelLink courseId={course.id} />
       </div>
       <p className="mb-3 text-sm text-slate-500">
         Toplam {totalTasks} görev · {closedSessions} tamamlanmış yoklama · {students.length} öğrenci. Devamsızlık, öğrencinin kendi grubuna açılan yoklamalara göre hesaplanır. Detay ve fotoğraflar için öğrenciye tıkla.
       </p>
       {students.length === 0 ? (
         <Empty icon={Users} title="Derse kayıtlı öğrenci yok">
-          Öğrencilere katılım kodunu paylaş: <b className="font-mono">{course.join_code}</b>
+          “Excel’den öğrenci ekle” ile listeni yükle ya da öğrencilere katılım kodunu paylaş: <b className="font-mono">{course.join_code}</b>
         </Empty>
       ) : (
         <Card className="overflow-x-auto p-0">
@@ -172,11 +172,11 @@ export default function Report({ course }) {
                   <tr key={s.id} className="cursor-pointer hover:bg-slate-50" onClick={() => setDetail(s)}>
                     <td className="px-4 py-2.5">
                       <div className="font-medium">{s.name}</div>
-                      <div className="text-xs text-slate-500">{s.student_no}</div>
+                      <div className="text-xs text-slate-500">{[s.student_no, classLabel(s.class_year)].filter(Boolean).join(' · ')}</div>
                     </td>
                     {groups.length > 0 && (
                       <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
-                        <Select value={s.group_id ?? ''} onChange={(e) => setGroup(s, e.target.value)} className={cx('w-auto py-1 text-xs', !s.group_id && 'text-amber-700')}>
+                        <Select aria-label={`${s.name}: grup`} value={s.group_id ?? ''} onChange={(e) => setGroup(s, e.target.value)} className={cx('w-auto py-1 text-xs', !s.group_id && 'text-amber-700')}>
                           <option value="">Grupsuz</option>
                           {groups.map((g) => (
                             <option key={g.id} value={g.id}>
@@ -200,8 +200,8 @@ export default function Report({ course }) {
                     <td className="px-3 py-2.5 text-center tabular-nums">{s.rejected_submissions}</td>
                     <td className={cx('px-3 py-2.5 text-center font-medium tabular-nums', overLimit && 'text-red-600')}>
                       {s.absences}
-                      {limit != null && <span className="text-xs font-normal text-slate-400">/{limit}</span>}
-                      <div className="text-[10px] font-normal text-slate-400">{s.total_sessions} yoklamadan</div>
+                      {limit != null && <span className="text-xs font-normal text-slate-500">/{limit}</span>}
+                      <div className="text-[10px] font-normal text-slate-500">{s.total_sessions} yoklamadan</div>
                     </td>
                     <td className="px-3 py-2.5 text-right">
                       <button
@@ -222,6 +222,7 @@ export default function Report({ course }) {
           </table>
         </Card>
       )}
+      {importing && <StudentImportModal course={{ ...course, groups }} onClose={() => setImporting(false)} onDone={reloadAll} />}
       {detail && <StudentDetail course={course} student={detail} onClose={() => setDetail(null)} />}
     </div>
   );

@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { BarChart3, ClipboardCheck, Lock, Plus, Trash2 } from 'lucide-react';
+import { BarChart3, ClipboardCheck, Link2, Lock, Plus, Trash2 } from 'lucide-react';
 import { api, useApi } from '../api';
+import { GoogleFormCard, LinkGoogleForm } from './GoogleForm';
 import { SurveyBuilder, SurveyCard } from './Survey';
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Modal, Spinner, cx, fmtDate } from '../components/ui';
 
@@ -136,12 +137,16 @@ export default function Polls({ course }) {
   const { data, error, loading, reload } = useApi(`/courses/${course.id}/polls`);
   const [creating, setCreating] = useState(false);
   const [surveying, setSurveying] = useState(false);
+  const [linking, setLinking] = useState(false);
   return (
     <div>
       {course.isTeacher && (
         <div className="mb-3 flex flex-wrap justify-end gap-2">
           <Button size="sm" variant="secondary" onClick={() => setCreating(true)}>
             <Plus className="size-4" /> Hızlı oylama
+          </Button>
+          <Button size="sm" variant="secondary" onClick={() => setLinking(true)}>
+            <Link2 className="size-4" /> Google Forms bağlantısı ekle
           </Button>
           <Button size="sm" onClick={() => setSurveying(true)}>
             <ClipboardCheck className="size-4" /> Değerlendirme anketi oluştur
@@ -156,7 +161,9 @@ export default function Polls({ course }) {
           {data?.polls.length === 0 && <Empty icon={BarChart3} title="Henüz anket yok" />}
           <div className="space-y-3">
             {data?.polls.map((p) =>
-              p.kind === 'survey' ? (
+              p.kind === 'gform' ? (
+                <GoogleFormCard key={p.id} poll={p} isTeacher={course.isTeacher} onChange={reload} />
+              ) : p.kind === 'survey' ? (
                 <SurveyCard key={p.id} poll={p} isTeacher={course.isTeacher} enrolled={data.enrolled} onChange={reload} />
               ) : (
                 <PollCard key={p.id} poll={p} isTeacher={course.isTeacher} enrolled={data.enrolled} onChange={reload} />
@@ -169,8 +176,22 @@ export default function Polls({ course }) {
         <SurveyBuilder
           course={course}
           onClose={() => setSurveying(false)}
+          onLinkForm={() => {
+            setSurveying(false);
+            setLinking(true);
+          }}
           onCreated={() => {
             setSurveying(false);
+            reload();
+          }}
+        />
+      )}
+      {linking && (
+        <LinkGoogleForm
+          course={course}
+          onClose={() => setLinking(false)}
+          onCreated={() => {
+            setLinking(false);
             reload();
           }}
         />

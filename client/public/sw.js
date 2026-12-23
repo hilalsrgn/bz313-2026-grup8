@@ -1,5 +1,5 @@
 // ERÜ Havacılık service worker: çevrimdışı uygulama kabuğu + anlık bildirimler
-const CACHE = 'havacilik-v3';
+const CACHE = 'havacilik-v4';
 
 self.addEventListener('install', () => self.skipWaiting());
 

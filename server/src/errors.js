@@ -19,6 +19,13 @@ export function str(value, { field, max = 500, required = true } = {}) {
   return s || null;
 }
 
+/** Sınıf: 0 = hazırlık, 1-4 */
+export function classYear(value) {
+  const n = num(value);
+  if (n === null || !Number.isInteger(n) || n < 0 || n > 4) throw new HttpError(400, 'Sınıf seçin');
+  return n;
+}
+
 export const num = (v) => {
   if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) return null;
   const n = Number(v);

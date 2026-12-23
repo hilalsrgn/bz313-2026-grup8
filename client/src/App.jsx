@@ -11,6 +11,10 @@ import AttendanceLive from './pages/AttendanceLive';
 import Scan from './pages/Scan';
 import Profile from './pages/Profile';
 import Admin from './pages/Admin';
+import AnnouncementsPage from './pages/AnnouncementsPage';
+import Guide from './pages/Guide';
+import KvkkPage from './pages/KvkkPage';
+import Onboarding, { needsOnboarding } from './pages/Onboarding';
 
 function RequireAdmin({ children }) {
   const { user } = useAuth();
@@ -28,6 +32,7 @@ function RequireAuth({ children }) {
   const loc = useLocation();
   if (user === undefined) return <Spinner className="py-32" />;
   if (!user) return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
+  if (needsOnboarding(user)) return <Onboarding />;
   return children;
 }
 
@@ -36,6 +41,8 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
+      <Route path="/kvkk" element={<KvkkPage />} />
+      <Route path="/kilavuz" element={<Guide />} />
       <Route
         element={
           <RequireAuth>
@@ -56,6 +63,7 @@ export default function App() {
         <Route path="courses/:courseId" element={<Course />} />
         <Route path="courses/:courseId/tasks/:taskId" element={<TaskDetail />} />
         <Route path="attendance/:sessionId" element={<AttendanceLive />} />
+        <Route path="announcements" element={<AnnouncementsPage />} />
         <Route path="scan" element={<Scan />} />
         <Route path="profile" element={<Profile />} />
         <Route path="*" element={<Navigate to="/" replace />} />

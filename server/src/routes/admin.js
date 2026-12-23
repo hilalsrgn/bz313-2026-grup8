@@ -1,8 +1,9 @@
 // Yönetici paneli: tüm dersler, kullanıcılar, devamsızlık, duyuru, görev ve teslim takibi.
 import { Router } from 'express';
 import { all, get, run } from '../db.js';
-import { HttpError, parseId, str } from '../errors.js';
-import { hashPassword, requireRole } from '../auth.js';
+import { HttpError, classYear, parseId, str } from '../errors.js';
+import { googleClientId, kvkkText, kvkkVersion, saveKvkk, setSetting } from '../settings.js';
+import { hashPassword, requireRole, setSession } from '../auth.js';
 import { buildReport } from './reports.js';
 import { sessionEnrolledSql } from '../access.js';
 import { fixName, pdfUpload } from './tasks.js';
@@ -49,13 +50,37 @@ r.get('/admin/overview', (_req, res) => {
   });
 });
 
+// ---- Ayarlar: KVKK metni ve Google Forms bağlantısı ----
+
+r.get('/admin/settings', (_req, res) => {
+  res.json({
+    googleClientId: googleClientId(),
+    kvkkText: kvkkText(),
+    kvkkVersion: kvkkVersion(),
+    kvkkPending: get('SELECT COUNT(*) AS n FROM users WHERE kvkk_version IS NOT ?', kvkkVersion()).n,
+  });
+});
+
+r.put('/admin/settings', (req, res) => {
+  const b = req.body ?? {};
+  if (b.googleClientId !== undefined) {
+    const id = str(b.googleClientId, { field: 'Google istemci kimliği', max: 200, required: false }) ?? '';
+    if (id && !/^[\w-]+\.apps\.googleusercontent\.com$/.test(id)) {
+      throw new HttpError(400, 'Google istemci kimliği “….apps.googleusercontent.com” ile bitmeli');
+    }
+    setSetting('google_client_id', id);
+  }
+  if (b.kvkkText !== undefined) saveKvkk(str(b.kvkkText, { field: 'Aydınlatma metni', max: 40000 }));
+  res.json({ ok: true, kvkkVersion: kvkkVersion() });
+});
+
 // ---- Kullanıcılar ----
 
 r.get('/admin/users', (req, res) => {
   const role = ['admin', 'teacher', 'student'].includes(req.query.role) ? req.query.role : null;
   const q = typeof req.query.q === 'string' ? `%${req.query.q.trim()}%` : '%';
   const users = all(
-    `SELECT u.id, u.role, u.name, u.email, u.student_no, u.created_at,
+    `SELECT u.id, u.role, u.name, u.email, u.student_no, u.class_year, u.kvkk_at, u.created_at,
        (SELECT COUNT(*) FROM enrollments e WHERE e.student_id = u.id) AS course_count,
        (SELECT COUNT(*) FROM course_teachers ct WHERE ct.teacher_id = u.id) AS teaching_count
      FROM users u
@@ -72,14 +97,15 @@ r.post('/admin/users', (req, res) => {
   const name = str(b.name, { field: 'Ad soyad', max: 100 });
   const email = str(b.email, { field: 'E-posta', max: 200 }).toLowerCase();
   const studentNo = role === 'student' ? str(b.studentNo, { field: 'Öğrenci numarası', max: 30 }) : null;
+  const year = role === 'student' ? classYear(b.classYear) : null;
   const password = typeof b.password === 'string' ? b.password : '';
   if (!EMAIL_RE.test(email)) throw new HttpError(400, 'Geçerli bir e-posta adresi girin');
   if (password.length < 6) throw new HttpError(400, 'Şifre en az 6 karakter olmalı');
   if (get('SELECT 1 FROM users WHERE email = ?', email)) throw new HttpError(409, 'Bu e-posta ile kayıtlı bir hesap var');
   if (studentNo && get('SELECT 1 FROM users WHERE student_no = ?', studentNo)) throw new HttpError(409, 'Bu öğrenci numarası zaten kayıtlı');
   const { lastInsertRowid } = run(
-    'INSERT INTO users (role, name, email, student_no, password_hash) VALUES (?, ?, ?, ?, ?)',
-    role, name, email, studentNo, hashPassword(password),
+    'INSERT INTO users (role, name, email, student_no, password_hash, class_year) VALUES (?, ?, ?, ?, ?, ?)',
+    role, name, email, studentNo, hashPassword(password), year,
   );
   res.status(201).json({ id: Number(lastInsertRowid) });
 });
@@ -95,8 +121,12 @@ r.put('/admin/users/:id', (req, res) => {
   if (get('SELECT 1 FROM users WHERE email = ? AND id <> ?', email, u.id)) throw new HttpError(409, 'Bu e-posta başka bir hesapta kayıtlı');
   const password = typeof b.password === 'string' ? b.password : '';
   if (password && password.length < 6) throw new HttpError(400, 'Şifre en az 6 karakter olmalı');
-  run('UPDATE users SET name = ?, email = ? WHERE id = ?', name, email, u.id);
-  if (password) run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(password), u.id);
+  const hasYear = u.role === 'student' && b.classYear !== undefined && b.classYear !== '' && b.classYear !== null;
+  run('UPDATE users SET name = ?, email = ?, class_year = ? WHERE id = ?', name, email, hasYear ? classYear(b.classYear) : u.class_year, u.id);
+  if (password) {
+    run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(password), u.id);
+    if (u.id === req.user.id) setSession(req, res, get('SELECT * FROM users WHERE id = ?', u.id)); // yönetici kendi oturumundan düşmesin
+  }
   res.json({ ok: true });
 });
 
@@ -104,7 +134,7 @@ r.put('/admin/users/:id', (req, res) => {
 
 r.get('/admin/courses', (_req, res) => {
   const courses = all(
-    `SELECT c.id, c.name, c.code, c.term, c.join_code, c.absence_limit, c.teacher_id, o.name AS owner_name,
+    `SELECT c.id, c.name, c.code, c.term, c.join_code, c.absence_limit, c.weekly_hours, c.teacher_id, o.name AS owner_name,
        (SELECT COUNT(*) FROM enrollments e WHERE e.course_id = c.id) AS student_count,
        (SELECT COUNT(*) FROM tasks t WHERE t.course_id = c.id) AS task_count,
        (SELECT COUNT(*) FROM attendance_sessions a WHERE a.course_id = c.id) AS session_count,
@@ -156,7 +186,7 @@ r.get('/admin/attendance', (req, res) => {
   }
   rows.sort((a, b) => b.absences - a.absences || a.name.localeCompare(b.name, 'tr'));
   const sessions = all(
-    `SELECT a.id, a.started_at, a.ended_at, c.id AS course_id, c.name AS course_name, u.name AS teacher_name,
+    `SELECT a.id, a.started_at, a.ended_at, a.lesson_no, c.id AS course_id, c.name AS course_name, u.name AS teacher_name,
        (SELECT COUNT(*) FROM attendance_records r WHERE r.session_id = a.id) AS attended,
        (SELECT COUNT(*) FROM attendance_records r WHERE r.session_id = a.id AND r.method = 'manual') AS manual,
        (SELECT COUNT(*) FROM attendance_attempts t WHERE t.session_id = a.id) AS rejected,
@@ -167,22 +197,6 @@ r.get('/admin/attendance', (req, res) => {
     courseId, courseId,
   ).map((s) => ({ ...s, open: !s.ended_at && Date.now() - new Date(s.started_at).getTime() < SESSION_MAX_HOURS * 3600_000 }));
   res.json({ rows, sessions });
-});
-
-// ---- Duyurular (tüm dersler) ----
-
-r.get('/admin/announcements', (_req, res) => {
-  const announcements = all(
-    `SELECT a.*, c.name AS course_name, u.name AS author_name
-     FROM announcements a JOIN courses c ON c.id = a.course_id JOIN users u ON u.id = a.author_id
-     ORDER BY a.id DESC LIMIT 300`,
-  );
-  res.json({ announcements });
-});
-
-r.delete('/admin/announcements/:id', (req, res) => {
-  run('DELETE FROM announcements WHERE id = ?', parseId(req.params.id));
-  res.json({ ok: true });
 });
 
 // ---- Görevler (tüm dersler) ----

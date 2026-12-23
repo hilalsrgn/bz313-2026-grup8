@@ -41,8 +41,31 @@ export function useApi(path) {
   return { ...state, reload };
 }
 
+/** Sunucudan base64 gelen Excel dosyasını indirir */
+export function downloadBase64(b64, filename) {
+  const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/** Girişten sonra dönülecek adres: yalnızca site içi yol kabul edilir, başka siteye giden bağlantı ana sayfaya çevrilir */
+export function safeNext(value) {
+  if (!value?.startsWith('/')) return '/';
+  try {
+    const u = new URL(value, location.origin);
+    return u.origin === location.origin && !u.pathname.startsWith('//') ? u.pathname + u.search + u.hash : '/';
+  } catch {
+    return '/';
+  }
+}
+
 export const fileUrl = (name) => (name ? `/api/files/${name}` : null);
 
+let fallbackId;
 /** Bu tarayıcıya özgü kalıcı kimlik (aynı telefondan birden çok öğrencinin yoklama vermesini engellemek için) */
 export function getDeviceId() {
   try {
@@ -53,6 +76,8 @@ export function getDeviceId() {
     }
     return id;
   } catch {
-    return 'no-storage';
+    // Depolama kapalıysa sayfa açık kaldığı sürece geçerli kimlik (sabit bir değer farklı telefonları aynı sanırdı)
+    fallbackId ??= Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, '0')).join('');
+    return fallbackId;
   }
 }
