@@ -7,8 +7,8 @@ webpush.setVapidDetails(VAPID_SUBJECT, SECRETS.vapidPublicKey, SECRETS.vapidPriv
 export async function notifyUsers(userIds, payload) {
   if (!userIds.length) return;
   const subs = all(
-    `SELECT * FROM push_subscriptions WHERE user_id IN (${userIds.map(() => '?').join(',')})`,
-    ...userIds,
+    'SELECT * FROM push_subscriptions WHERE user_id IN (SELECT value FROM json_each(?))',
+    JSON.stringify(userIds),
   );
   const body = JSON.stringify(payload);
   await Promise.allSettled(

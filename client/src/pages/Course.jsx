@@ -1,8 +1,9 @@
-import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Copy } from 'lucide-react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, Copy, Pencil } from 'lucide-react';
 import { useState } from 'react';
 import { useApi } from '../api';
 import { useAuth } from '../auth';
+import CourseFormModal from '../components/CourseFormModal';
 import { cx, ErrorBox, Spinner } from '../components/ui';
 import Tasks from '../course/Tasks';
 import Announcements from '../course/Announcements';
@@ -13,9 +14,11 @@ import Report from '../course/Report';
 export default function Course() {
   const { courseId } = useParams();
   const [params, setParams] = useSearchParams();
-  const { data, error, loading } = useApi(`/courses/${courseId}`);
+  const { data, error, loading, reload } = useApi(`/courses/${courseId}`);
+  const [editing, setEditing] = useState(false);
   const [copied, setCopied] = useState(false);
   const { user } = useAuth();
+  const nav = useNavigate();
 
   if (loading) return <Spinner />;
   if (error) return <ErrorBox error={error} />;
@@ -47,9 +50,16 @@ export default function Course() {
       </Link>
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold">{course.name}</h1>
+          <h1 className="text-xl font-semibold">
+            {course.name}
+            {course.isTeacher && (
+              <button onClick={() => setEditing(true)} className="ml-1 rounded p-1 align-middle text-slate-400 hover:bg-slate-100 hover:text-slate-700" title="Dersi düzenle" aria-label="Dersi düzenle">
+                <Pencil className="size-4" />
+              </button>
+            )}
+          </h1>
           <p className="text-sm text-slate-500">
-            {[course.code, course.term, course.teacher_names || course.teacher_name].filter(Boolean).join(' · ')}
+            {[course.code, course.term, course.weekly_hours && `Haftada ${course.weekly_hours} saat`, course.teacher_names || course.teacher_name].filter(Boolean).join(' · ')}
           </p>
           {course.my_group && <p className="text-sm text-sky-800">Grubun: {course.my_group.name}</p>}
         </div>
@@ -90,6 +100,17 @@ export default function Course() {
         </div>
       </div>
 
+      {editing && (
+        <CourseFormModal
+          course={course}
+          onClose={() => setEditing(false)}
+          onDeleted={() => nav(user.role === 'admin' ? '/courses' : '/', { replace: true })}
+          onSaved={() => {
+            setEditing(false);
+            reload();
+          }}
+        />
+      )}
       {tab === 'gorevler' && <Tasks course={course} />}
       {tab === 'yoklama' && <Attendance course={course} />}
       {tab === 'duyurular' && <Announcements course={course} />}

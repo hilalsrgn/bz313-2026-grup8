@@ -70,6 +70,10 @@ export default function AttendanceLive() {
     setManual('');
     reload();
   };
+  const setLessonNo = async (e) => {
+    await api(`/attendance/sessions/${session.id}`, { method: 'PUT', body: { lessonNo: Number(e.target.value) } }).catch((err) => alert(err.message));
+    reload();
+  };
   const removeRecord = async (r) => {
     if (!confirm(`${r.name} yoklamadan çıkarılsın mı?`)) return;
     await api(`/attendance/sessions/${session.id}/records/${r.student_id}`, { method: 'DELETE' }).catch((e) => alert(e.message));
@@ -87,6 +91,14 @@ export default function AttendanceLive() {
             Yoklama · {fmtDate(session.started_at, true)}
             {group && <span className="ml-2 rounded-full bg-sky-100 px-2 py-0.5 align-middle text-sm font-medium text-sky-800">Yalnızca {group.name}</span>}
           </h1>
+          <label className="my-1 flex items-center gap-2 whitespace-nowrap text-sm text-slate-600">
+            Bu günün
+            <Select aria-label="Bu günün kaçıncı yoklaması" value={session.lesson_no ?? 1} onChange={setLessonNo} className="!w-auto py-1">
+              {Array.from({ length: Math.max(session.lesson_no ?? 1, Math.min(12, Math.max(2, course.weekly_hours ?? 4))) }, (_, i) => (
+                <option key={i} value={i + 1}>{i + 1}. yoklaması</option>
+              ))}
+            </Select>
+          </label>
           <p className="flex items-center gap-1 text-sm text-slate-500">
             {session.lat != null ? (
               <>
@@ -160,7 +172,7 @@ export default function AttendanceLive() {
               <h3 className="mb-2 font-semibold">Gelmeyenler ({absent.length})</h3>
               <p className="mb-3 text-sm text-slate-600">{absent.map((a) => a.name).join(', ')}</p>
               <div className="flex gap-2">
-                <Select value={manual} onChange={(e) => setManual(e.target.value)}>
+                <Select aria-label="Elle eklenecek öğrenci" value={manual} onChange={(e) => setManual(e.target.value)}>
                   <option value="">GPS sorunu yaşayanı elle ekle…</option>
                   {absent.map((a) => (
                     <option key={a.id} value={a.id}>

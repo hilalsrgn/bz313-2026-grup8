@@ -5,6 +5,7 @@ import { HttpError, num, parseId, str } from '../errors.js';
 import { requireRole } from '../auth.js';
 import { loadCourse, loadCourseAsTeacher, sessionAppliesSql } from '../access.js';
 import { SESSION_MAX_HOURS } from '../config.js';
+import { removePdfIfUnused } from '../taskcards.js';
 
 const r = Router();
 const CLOSED = `(a.ended_at IS NOT NULL OR a.started_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-${SESSION_MAX_HOURS} hours'))`;
@@ -64,15 +65,30 @@ r.get('/courses', (req, res) => {
   res.json({ courses: out });
 });
 
-r.post('/courses', requireRole('teacher', 'admin'), (req, res) => {
-  const b = req.body ?? {};
-  const name = str(b.name, { field: 'Ders adı', max: 120 });
-  const code = str(b.code, { field: 'Ders kodu', max: 30, required: false });
-  const term = str(b.term, { field: 'Dönem', max: 40, required: false });
+const weeklyHours = (v) => {
+  const n = num(v);
+  if (n !== null && (n < 1 || n > 40 || !Number.isInteger(n))) throw new HttpError(400, 'Haftalık ders saati 1-40 arası tam sayı olmalı');
+  return n;
+};
+
+/** Yeni ders ve ders düzenleme için ortak alanlar */
+function courseFields(b) {
   const limit = num(b.absenceLimit);
   if (limit !== null && (limit < 0 || limit > 100 || !Number.isInteger(limit))) {
     throw new HttpError(400, 'Devamsızlık sınırı 0-100 arası tam sayı olmalı');
   }
+  return {
+    name: str(b.name, { field: 'Ders adı', max: 120 }),
+    code: str(b.code, { field: 'Ders kodu', max: 30, required: false }),
+    term: str(b.term, { field: 'Dönem', max: 40, required: false }),
+    limit,
+    hours: weeklyHours(b.weeklyHours),
+  };
+}
+
+r.post('/courses', requireRole('teacher', 'admin'), (req, res) => {
+  const b = req.body ?? {};
+  const f = courseFields(b);
   // Yönetici dersi bir hoca adına açabilir
   let ownerId = req.user.id;
   if (req.user.role === 'admin' && b.teacherId) {
@@ -81,13 +97,63 @@ r.post('/courses', requireRole('teacher', 'admin'), (req, res) => {
   }
   const lastInsertRowid = tx(() => {
     const { lastInsertRowid: id } = run(
-      'INSERT INTO courses (name, code, term, teacher_id, join_code, absence_limit) VALUES (?, ?, ?, ?, ?, ?)',
-      name, code, term, ownerId, newJoinCode(), limit,
+      'INSERT INTO courses (name, code, term, teacher_id, join_code, absence_limit, weekly_hours) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      f.name, f.code, f.term, ownerId, newJoinCode(), f.limit, f.hours,
     );
     run('INSERT OR IGNORE INTO course_teachers (course_id, teacher_id) VALUES (?, ?)', id, ownerId);
     return id;
   });
   res.status(201).json({ course: get('SELECT * FROM courses WHERE id = ?', lastInsertRowid) });
+});
+
+r.put('/courses/:id', (req, res) => {
+  const course = loadCourseAsTeacher(req.params.id, req.user);
+  const f = courseFields(req.body ?? {});
+  run(
+    'UPDATE courses SET name = ?, code = ?, term = ?, absence_limit = ?, weekly_hours = ? WHERE id = ?',
+    f.name, f.code, f.term, f.limit, f.hours, course.id,
+  );
+  res.json({ course: get('SELECT * FROM courses WHERE id = ?', course.id) });
+});
+
+// Yanlışlıkla açılan dersi siler. Öğrencilerin yoklama, teslim ya da anket kaydı varsa silinmez (kayıtlar kaybolmasın).
+r.delete('/courses/:id', (req, res) => {
+  const course = loadCourseAsTeacher(req.params.id, req.user);
+  if (req.user.role !== 'admin' && course.teacher_id !== req.user.id) {
+    throw new HttpError(403, 'Dersi yalnızca sorumlu öğretim elemanı veya yönetici silebilir');
+  }
+  const pdfs = tx(() => {
+    const id = course.id;
+    const has = (sql) => Boolean(get(sql, id));
+    const used = [
+      has('SELECT 1 FROM attendance_records r JOIN attendance_sessions a ON a.id = r.session_id WHERE a.course_id = ?') && 'yoklama',
+      has('SELECT 1 FROM submissions s JOIN tasks t ON t.id = s.task_id WHERE t.course_id = ?') && 'görev teslimi',
+      (has('SELECT 1 FROM poll_responses x JOIN polls p ON p.id = x.poll_id WHERE p.course_id = ?')
+        || has('SELECT 1 FROM poll_votes x JOIN polls p ON p.id = x.poll_id WHERE p.course_id = ?')) && 'anket yanıtı',
+    ].filter(Boolean);
+    if (used.length) throw new HttpError(409, `Bu derste öğrencilere ait ${used.join(', ')} kaydı var; kayıtlar kaybolmasın diye ders silinemez.`);
+
+    const files = all('SELECT DISTINCT pdf FROM tasks WHERE course_id = ? AND pdf IS NOT NULL', id).map((t) => t.pdf);
+    // Yalnızca bu derse yapılan duyurular da silinir; hedefsiz kalsaydı herkese görünürdü
+    run(`DELETE FROM announcements WHERE id IN (SELECT announcement_id FROM announcement_courses WHERE course_id = ?)
+         AND NOT EXISTS (SELECT 1 FROM announcement_courses o WHERE o.announcement_id = announcements.id AND o.course_id <> ?)`, id, id);
+    for (const sql of [
+      'DELETE FROM announcement_courses WHERE course_id = ?',
+      'DELETE FROM poll_questions WHERE poll_id IN (SELECT id FROM polls WHERE course_id = ?)',
+      'DELETE FROM poll_options WHERE poll_id IN (SELECT id FROM polls WHERE course_id = ?)',
+      'DELETE FROM polls WHERE course_id = ?',
+      'DELETE FROM attendance_attempts WHERE session_id IN (SELECT id FROM attendance_sessions WHERE course_id = ?)',
+      'DELETE FROM attendance_sessions WHERE course_id = ?',
+      'DELETE FROM tasks WHERE course_id = ?',
+      'DELETE FROM enrollments WHERE course_id = ?',
+      'DELETE FROM course_groups WHERE course_id = ?',
+      'DELETE FROM course_teachers WHERE course_id = ?',
+      'DELETE FROM courses WHERE id = ?',
+    ]) run(sql, id);
+    return files;
+  });
+  pdfs.forEach(removePdfIfUnused);
+  res.json({ ok: true });
 });
 
 r.post('/courses/join', requireRole('student'), (req, res) => {

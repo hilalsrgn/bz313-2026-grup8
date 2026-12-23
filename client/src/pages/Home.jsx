@@ -3,8 +3,10 @@ import { Link, useNavigate } from 'react-router-dom';
 import { BookOpen, ChevronRight, Megaphone, Plus, Users } from 'lucide-react';
 import { api, useApi } from '../api';
 import { useAuth } from '../auth';
+import { audienceText } from '../components/AnnouncementTools';
+import CourseFormModal from '../components/CourseFormModal';
 import PushBanner from '../components/PushBanner';
-import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Modal, Spinner, fmtDate } from '../components/ui';
+import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Spinner, fmtDate } from '../components/ui';
 
 function JoinCourse({ onJoined }) {
   const [code, setCode] = useState('');
@@ -36,50 +38,6 @@ function JoinCourse({ onJoined }) {
       </form>
       <ErrorBox error={error} className="mt-2" />
     </Card>
-  );
-}
-
-function CreateCourse({ open, onClose, onCreated }) {
-  const [form, setForm] = useState({ name: '', code: '', term: '', absenceLimit: '' });
-  const [error, setError] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
-  const submit = async (e) => {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      const { course } = await api('/courses', { method: 'POST', body: form });
-      onCreated(course);
-    } catch (err) {
-      setError(err);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Modal open={open} onClose={onClose} title="Yeni ders">
-      <form onSubmit={submit} className="space-y-4">
-        <Field label="Ders adı">
-          <Input value={form.name} onChange={set('name')} placeholder="Uçak Bakım Atölyesi I" required />
-        </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Ders kodu">
-            <Input value={form.code} onChange={set('code')} placeholder="UBA-201" />
-          </Field>
-          <Field label="Dönem">
-            <Input value={form.term} onChange={set('term')} placeholder="2026-2027 Güz" />
-          </Field>
-        </div>
-        <Field label="Devamsızlık sınırı (ders sayısı)" hint="Öğrenci bu sayıya yaklaşınca uyarı görür. Boş bırakılabilir.">
-          <Input type="number" min="0" max="100" value={form.absenceLimit} onChange={set('absenceLimit')} />
-        </Field>
-        <ErrorBox error={error} />
-        <Button type="submit" loading={busy} className="w-full">
-          Dersi oluştur
-        </Button>
-      </form>
-    </Modal>
   );
 }
 
@@ -175,10 +133,10 @@ export default function Home() {
       ) : feed.data?.announcements.length ? (
         <div className="space-y-3">
           {feed.data.announcements.map((a) => (
-            <Link key={a.id} to={`/courses/${a.course_id}?tab=duyurular`} className="block">
+            <Link key={a.id} to="/announcements" className="block">
               <Card>
                 <div className="mb-1 flex items-center justify-between gap-2 text-xs text-slate-500">
-                  <span className="font-medium text-sky-700">{a.course_name}</span>
+                  <span className="font-medium text-sky-700">{audienceText(a)}</span>
                   <span>{fmtDate(a.created_at)}</span>
                 </div>
                 <div className="font-medium">{a.title}</div>
@@ -191,14 +149,7 @@ export default function Home() {
         <p className="text-sm text-slate-500">Henüz duyuru yok.</p>
       )}
 
-      <CreateCourse
-        open={creating}
-        onClose={() => setCreating(false)}
-        onCreated={(c) => {
-          setCreating(false);
-          nav(`/courses/${c.id}`);
-        }}
-      />
+      {creating && <CourseFormModal onClose={() => setCreating(false)} onSaved={(c) => nav(`/courses/${c.id}`)} />}
     </div>
   );
 }

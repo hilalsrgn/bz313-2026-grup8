@@ -13,9 +13,20 @@ r.get('/push/public-key', (_req, res) => {
   res.json({ publicKey: SECRETS.vapidPublicKey });
 });
 
+// Sunucu bu adrese istek atar: yalnızca tarayıcıların gerçek bildirim servisleri kabul edilir (SSRF önlemi)
+const PUSH_HOST = /^(fcm\.googleapis\.com|([\w-]+\.)+(google\.com|push\.services\.mozilla\.com|push\.apple\.com|notify\.windows\.com))$/;
+const isPushEndpoint = (v) => {
+  try {
+    const u = new URL(v);
+    return u.protocol === 'https:' && !u.port && PUSH_HOST.test(u.hostname);
+  } catch {
+    return false;
+  }
+};
+
 r.post('/push/subscribe', (req, res) => {
   const { endpoint, keys } = req.body ?? {};
-  if (typeof endpoint !== 'string' || !endpoint.startsWith('https://') || !keys?.p256dh || !keys?.auth) {
+  if (typeof endpoint !== 'string' || !isPushEndpoint(endpoint) || !keys?.p256dh || !keys?.auth) {
     throw new HttpError(400, 'Geçersiz bildirim aboneliği');
   }
   // Aynı cihazda kullanıcı değişirse abonelik yeni kullanıcıya geçer
@@ -56,6 +67,7 @@ r.get('/files/:name', (req, res) => {
     if (!allowed) throw new HttpError(403, 'Bu dosyaya erişiminiz yok');
     const t = card ?? tasks[0];
     res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.removeHeader('Content-Security-Policy'); // tarayıcının PDF görüntüleyicisini kısıtlamasın
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="${(t.card_no || '').replace(/[^A-Za-z0-9-]/g, '') || 'gorev-karti'}.pdf"`);
     return res.sendFile(filePath(name), { dotfiles: 'allow' });

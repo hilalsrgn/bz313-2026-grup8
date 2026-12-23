@@ -12,7 +12,10 @@
     "seed": "node --disable-warning=ExperimentalWarning src/seed.js",
     "import-tasks": "node --disable-warning=ExperimentalWarning src/scripts/import-tasks.js",
     "create-user": "node --disable-warning=ExperimentalWarning src/scripts/create-user.js",
-    "test": "node --disable-warning=ExperimentalWarning --test test/e2e.test.js"
+    "test": "node --disable-warning=ExperimentalWarning --test test/e2e.test.js test/guvenlik.test.js && npm run test:performans",
+    "test:api": "node --disable-warning=ExperimentalWarning --test test/e2e.test.js",
+    "test:guvenlik": "node --disable-warning=ExperimentalWarning --test test/guvenlik.test.js",
+    "test:performans": "node --disable-warning=ExperimentalWarning --test test/performans.test.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
@@ -21,8 +24,10 @@
     "jsonwebtoken": "^9.0.2",
     "multer": "^2.0.2",
     "selfsigned": "^2.4.1",
-    "sharp": "^0.34.3",
+    "sharp": "^0.35.6",
     "unpdf": "^3.0.0",
-    "web-push": "^3.6.7"
+    "web-push": "^3.6.7",
+    "write-excel-file": "^4.1.23",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   }
 }

@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* Yardımcı metin grisi: açık zeminde de rahat okunsun (WCAG AA) */
+@theme {
+  --color-slate-500: #596880;
+}
+
 html,
 body {
   background: #f1f5f9;
@@ -9,4 +14,9 @@ body {
 body {
   -webkit-tap-highlight-color: transparent;
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+/* Boşluksuz uzun metin ve bağlantılar telefonda ekranı yana taşırmasın */
+p, h1, h2, h3, h4 {
+  overflow-wrap: anywhere;
 }

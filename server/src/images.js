@@ -8,7 +8,14 @@ import { HttpError } from './errors.js';
 // Windows'ta libvips dosya önbelleği okunan dosyaları kilitler; silme/taşıma için kapatıyoruz.
 sharp.cache({ files: 0 });
 
+// Güvenlik: yüklenen dosya yalnızca bu biçimlerdeyse açılır. SVG, HEIF, TIFF, GIF vb. çözücüler hiç çalışmaz
+// (libvips/librsvg/libheif açıklarının çoğu bu çözücülerdedir).
+sharp.block({ operation: ['VipsForeignLoad'] });
+sharp.unblock({ operation: ['VipsForeignLoadJpeg', 'VipsForeignLoadPng', 'VipsForeignLoadWebp'] });
+
 export const filePath = (name) => path.join(UPLOAD_DIR, name);
+
+const MAX_PIXELS = 100_000_000; // en büyük telefon fotoğraflarının üstünde; dosyası küçük ama açılınca dev olan görseli engeller
 
 /**
  * Fotoğrafı WebP'ye çevirir (en fazla 1600 px) ve 400 px küçük resim üretir.
@@ -19,7 +26,7 @@ export async function savePhoto(buffer) {
   const photo = `${id}.webp`;
   const thumb = `${id}_t.webp`;
   try {
-    const base = sharp(buffer, { failOn: 'none' }).rotate();
+    const base = sharp(buffer, { failOn: 'none', limitInputPixels: MAX_PIXELS }).rotate();
     await base
       .clone()
       .resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true })
@@ -44,7 +51,7 @@ export async function saveMarkup(photo, dataUrl) {
   const name = photo.replace(/\.webp$/, '_m.webp');
   try {
     const meta = await sharp(filePath(photo)).metadata();
-    const overlay = await sharp(Buffer.from(m[1], 'base64'))
+    const overlay = await sharp(Buffer.from(m[1], 'base64'), { limitInputPixels: MAX_PIXELS })
       .resize(meta.width, meta.height, { fit: 'fill' })
       .png()
       .toBuffer();

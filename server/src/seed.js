@@ -6,7 +6,7 @@ function user(role, name, email, studentNo, password) {
   const ex = get('SELECT id FROM users WHERE email = ?', email);
   if (ex) return ex.id;
   return Number(
-    run('INSERT INTO users (role, name, email, student_no, password_hash) VALUES (?, ?, ?, ?, ?)', role, name, email, studentNo, hashPassword(password)).lastInsertRowid,
+    run('INSERT INTO users (role, name, email, student_no, password_hash, class_year) VALUES (?, ?, ?, ?, ?, ?)', role, name, email, studentNo, hashPassword(password), role === 'student' ? 2 : null).lastInsertRowid,
   );
 }
 
@@ -22,7 +22,7 @@ tx(() => {
   let course = get(`SELECT * FROM courses WHERE join_code = 'DEMO01'`);
   if (!course) {
     const id = run(
-      `INSERT INTO courses (name, code, term, teacher_id, join_code, absence_limit) VALUES (?, ?, ?, ?, 'DEMO01', 4)`,
+      `INSERT INTO courses (name, code, term, teacher_id, join_code, absence_limit, weekly_hours) VALUES (?, ?, ?, ?, 'DEMO01', 4, 4)`,
       'Uçak Bakım Atölyesi I', 'UBA-201', '2026-2027 Güz', teacher,
     ).lastInsertRowid;
     course = get('SELECT * FROM courses WHERE id = ?', id);
@@ -32,11 +32,12 @@ tx(() => {
       ['Tork anahtarı ile cıvata sıkma', 'Verilen tork değerine göre sıkın; tork anahtarı ayarı ve bağlantı aynı karede görünsün.'],
       ['Perçin (rivet) sökme ve takma', 'Sac numune üzerinde 5 adet perçini sökün ve yenisini takın. Başlıkları yakından çekin.'],
     ]) run('INSERT INTO tasks (course_id, title, description) VALUES (?, ?, ?)', course.id, title, desc);
-    run(
-      'INSERT INTO announcements (course_id, author_id, title, body) VALUES (?, ?, ?, ?)',
-      course.id, teacher, 'Atölyeye hoş geldiniz',
+    const ann = run(
+      'INSERT INTO announcements (author_id, title, body) VALUES (?, ?, ?)',
+      teacher, 'Atölyeye hoş geldiniz',
       'Derslere iş güvenliği ekipmanlarınızla (gözlük, eldiven, iş ayakkabısı) gelmeniz zorunludur. Görev fotoğraflarını uygulama üzerinden yükleyin.',
-    );
+    ).lastInsertRowid;
+    run('INSERT INTO announcement_courses (announcement_id, course_id) VALUES (?, ?)', ann, course.id);
   }
   for (const s of students) run('INSERT OR IGNORE INTO enrollments (course_id, student_id) VALUES (?, ?)', course.id, s);
 });

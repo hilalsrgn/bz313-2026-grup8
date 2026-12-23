@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, CheckCircle2, ClipboardCheck, Copy, Download, Lock, Plus, Trash2 } from 'lucide-react';
-import { api } from '../api';
+import { api, useApi } from '../api';
+import { createGoogleForm, loadGoogle } from '../google';
 import { Badge, Button, Card, ErrorBox, Field, Input, Modal, Select, Textarea, cx, fmtDate } from '../components/ui';
 
 export const SCALE = ['Kesinlikle katılmıyorum', 'Katılmıyorum', 'Kararsızım', 'Katılıyorum', 'Kesinlikle katılıyorum'];
@@ -41,7 +42,12 @@ const TEMPLATES = {
 const blank = () => ({ text: '', type: 'rating', required: true, options: ['', ''] });
 
 /** Öğretim elemanının değerlendirme anketi hazırlama ekranı */
-export function SurveyBuilder({ course, onClose, onCreated }) {
+export function SurveyBuilder({ course, onClose, onCreated, onLinkForm }) {
+  const clientId = useApi('/config').data?.googleClientId;
+  const [where, setWhere] = useState('app'); // app | google
+  useEffect(() => {
+    if (where === 'google' && clientId) loadGoogle().catch(setError);
+  }, [where, clientId]);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [dueAt, setDueAt] = useState('');
@@ -71,21 +77,17 @@ export function SurveyBuilder({ course, onClose, onCreated }) {
     setBusy(true);
     setError(null);
     try {
-      await api(`/courses/${course.id}/polls`, {
-        method: 'POST',
-        body: {
-          kind: 'survey',
-          title,
-          description,
-          dueAt: dueAt ? new Date(dueAt).toISOString() : null,
-          questions: questions.map((q) => ({
-            text: q.text,
-            type: q.type,
-            required: q.required,
-            options: q.type === 'choice' ? q.options.filter((o) => o.trim()) : undefined,
-          })),
-        },
-      });
+      const head = { title, description, dueAt: dueAt ? new Date(dueAt).toISOString() : null };
+      const qs = questions.map((q) => ({
+        text: q.text,
+        type: q.type,
+        required: q.required,
+        options: q.type === 'choice' ? q.options.map((o) => o.trim()).filter(Boolean) : undefined,
+      }));
+      const body = where === 'google'
+        ? { kind: 'gform', ...head, ...(await createGoogleForm(clientId, { title, description, questions: qs })) }
+        : { kind: 'survey', ...head, questions: qs };
+      await api(`/courses/${course.id}/polls`, { method: 'POST', body });
       onCreated();
     } catch (err) {
       setError(err);
@@ -106,6 +108,24 @@ export function SurveyBuilder({ course, onClose, onCreated }) {
             <Copy className="size-4" /> Uygulama değerlendirme
           </Button>
         </div>
+        <fieldset>
+          <legend className="mb-1 text-sm font-medium text-slate-700">Anket nerede yanıtlansın?</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {[['app', 'Uygulama içinde', 'Sonuçlar burada, isimsiz ve toplu görünür.'], ['google', 'Google Forms', 'Form Google hesabında oluşur ve bu derste paylaşılır.']].map(([k, label, hint]) => (
+              <label key={k} className={cx('flex cursor-pointer items-start gap-2 rounded-lg p-3 text-sm ring-1', where === k ? 'bg-sky-50 ring-sky-400' : 'ring-slate-200')}>
+                <input type="radio" name="where" checked={where === k} onChange={() => setWhere(k)} className="mt-0.5 accent-sky-700" />
+                <span><b className="font-medium">{label}</b><span className="block text-xs text-slate-500">{hint}</span></span>
+              </label>
+            ))}
+          </div>
+          {where === 'google' && !clientId && (
+            <p className="mt-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200">
+              Buradan Google Forms oluşturmak için yöneticinin <b>Yönetim → Ayarlar</b>’dan Google bağlantısını bir kez kurması gerekir.
+              O zamana kadar formu Google’da hazırlayıp{' '}
+              <button type="button" onClick={onLinkForm} className="font-medium underline">bağlantısını paylaşabilirsin</button>.
+            </p>
+          )}
+        </fieldset>
         <Field label="Anket başlığı">
           <Input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} placeholder="Ders Değerlendirme Anketi" />
         </Field>
@@ -124,11 +144,11 @@ export function SurveyBuilder({ course, onClose, onCreated }) {
           {questions.map((q, i) => (
             <div key={i} className="rounded-xl p-3 ring-1 ring-slate-200">
               <div className="mb-2 flex items-start gap-2">
-                <span className="mt-2 w-6 shrink-0 text-sm font-semibold text-slate-400">{i + 1}.</span>
+                <span className="mt-2 w-6 shrink-0 text-sm font-semibold text-slate-500">{i + 1}.</span>
                 <Input value={q.text} onChange={(e) => setQ(i, { text: e.target.value })} placeholder="Soru / ifade" required maxLength={300} />
               </div>
               <div className="ml-8 flex flex-wrap items-center gap-2">
-                <Select value={q.type} onChange={(e) => setQ(i, { type: e.target.value })} className="w-auto py-1 text-xs">
+                <Select aria-label={`${i + 1}. sorunun türü`} value={q.type} onChange={(e) => setQ(i, { type: e.target.value })} className="w-auto py-1 text-xs">
                   {Object.entries(TYPE_LABEL).map(([k, v]) => (
                     <option key={k} value={k}>
                       {v}
@@ -177,11 +197,13 @@ export function SurveyBuilder({ course, onClose, onCreated }) {
           )}
         </div>
         <p className="text-xs text-slate-500">
-          Yanıtlar isimsizdir: öğretim elemanı yalnızca soru bazında ortalama, dağılım ve isimsiz yorumları görür.
+          {where === 'google'
+            ? 'Google kendi penceresinde izin ister. Yanıtları Google Forms’taki “Yanıtlar” sekmesinden görürsün.'
+            : 'Yanıtlar isimsizdir: öğretim elemanı yalnızca soru bazında ortalama, dağılım ve isimsiz yorumları görür.'}
         </p>
         <ErrorBox error={error} />
-        <Button type="submit" loading={busy} className="w-full">
-          Anketi yayınla
+        <Button type="submit" loading={busy} disabled={where === 'google' && !clientId} className="w-full">
+          {where === 'google' ? 'Google Forms’ta oluştur ve paylaş' : 'Anketi yayınla'}
         </Button>
       </form>
     </Modal>

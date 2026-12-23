@@ -1,5 +1,5 @@
-import { NavLink, Outlet } from 'react-router-dom';
-import { BookOpen, LayoutDashboard, Plane, QrCode, UserRound } from 'lucide-react';
+import { Link, NavLink, Outlet } from 'react-router-dom';
+import { BookOpen, CircleHelp, LayoutDashboard, Megaphone, Plane, QrCode, UserRound } from 'lucide-react';
 import { useAuth } from '../auth';
 import { cx } from './ui';
 
@@ -15,6 +15,7 @@ export default function Layout() {
         ]
       : [{ to: '/', label: 'Derslerim', icon: BookOpen, end: true }]),
     ...(user.role === 'student' ? [{ to: '/scan', label: 'QR Yoklama', icon: QrCode }] : []),
+    { to: '/announcements', label: 'Duyurular', icon: Megaphone },
     { to: '/profile', label: 'Profil', icon: UserRound },
   ];
   return (
@@ -34,6 +35,9 @@ export default function Layout() {
             <div className="font-medium">{user.name}</div>
             <div className="text-sky-200">{ROLE[user.role]}</div>
           </div>
+          <Link to="/kilavuz" title="Kullanım kılavuzu" aria-label="Kullanım kılavuzu" className="-mr-1 rounded-lg p-1.5 text-sky-100 hover:bg-white/10">
+            <CircleHelp className="size-5" />
+          </Link>
         </div>
       </header>
       <main className="mx-auto max-w-5xl px-4 py-5">

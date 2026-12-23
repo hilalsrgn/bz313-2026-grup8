@@ -3,56 +3,10 @@ import { all, get, run, tx } from '../db.js';
 import { HttpError, parseId, str } from '../errors.js';
 import { requireRole } from '../auth.js';
 import { loadCourse, loadCourseAsTeacher } from '../access.js';
+import { csvCell } from '../csv.js';
 import { notifyCourseStudents } from '../push.js';
 
 const r = Router();
-
-// ---- Duyurular (yanıta kapalı) ----
-
-r.get('/courses/:id/announcements', (req, res) => {
-  const { course } = loadCourse(req.params.id, req.user);
-  const announcements = all(
-    `SELECT a.*, u.name AS author_name FROM announcements a JOIN users u ON u.id = a.author_id
-     WHERE a.course_id = ? ORDER BY a.id DESC`,
-    course.id,
-  );
-  res.json({ announcements });
-});
-
-r.post('/courses/:id/announcements', (req, res) => {
-  const course = loadCourseAsTeacher(req.params.id, req.user);
-  const title = str(req.body?.title, { field: 'Başlık', max: 150 });
-  const body = str(req.body?.body, { field: 'Duyuru metni', max: 5000 });
-  const { lastInsertRowid } = run(
-    'INSERT INTO announcements (course_id, author_id, title, body) VALUES (?, ?, ?, ?)',
-    course.id, req.user.id, title, body,
-  );
-  notifyCourseStudents(course.id, {
-    title: `📢 ${course.name}: ${title}`,
-    body: body.length > 140 ? body.slice(0, 137) + '…' : body,
-    url: `/courses/${course.id}?tab=duyurular`,
-  });
-  res.status(201).json({ announcement: get('SELECT * FROM announcements WHERE id = ?', lastInsertRowid) });
-});
-
-// Ana sayfa akışı: kullanıcının tüm derslerindeki son duyurular
-r.get('/feed', (req, res) => {
-  const u = req.user;
-  const where =
-    u.role === 'student'
-      ? 'a.course_id IN (SELECT course_id FROM enrollments WHERE student_id = ?)'
-      : u.role === 'admin'
-        ? '? = ?'
-        : 'a.course_id IN (SELECT course_id FROM course_teachers WHERE teacher_id = ?)';
-  const params = u.role === 'admin' ? [1, 1] : [u.id];
-  const announcements = all(
-    `SELECT a.*, c.name AS course_name, u.name AS author_name
-     FROM announcements a JOIN courses c ON c.id = a.course_id JOIN users u ON u.id = a.author_id
-     WHERE ${where} ORDER BY a.id DESC LIMIT 10`,
-    ...params,
-  );
-  res.json({ announcements });
-});
 
 // ---- Anketler (çoktan seçmeli) ----
 
@@ -62,7 +16,11 @@ function pollsFor(courseId, user, isTeacher) {
      WHERE p.course_id = ? ORDER BY p.id DESC`,
     courseId,
   );
-  return polls.map((p) => (p.kind === 'survey' ? surveyOut(p, user, isTeacher) : choiceOut(p, user, isTeacher)));
+  return polls.map((p) => {
+    const { form_url, form_edit_url, ...rest } = p;
+    if (p.kind === 'gform') return { ...rest, closed: !isPollOpen(p), formUrl: isTeacher || isPollOpen(p) ? form_url : null, ...(isTeacher && { formEditUrl: form_edit_url }) };
+    return p.kind === 'survey' ? surveyOut(rest, user, isTeacher) : choiceOut(rest, user, isTeacher);
+  });
 }
 
 const isPollOpen = (p) => !p.closed && !(p.due_at && new Date(p.due_at).getTime() < Date.now());
@@ -132,6 +90,7 @@ r.get('/courses/:id/polls', (req, res) => {
 r.post('/courses/:id/polls', (req, res) => {
   const course = loadCourseAsTeacher(req.params.id, req.user);
   if (req.body?.kind === 'survey') return createSurvey(course, req, res);
+  if (req.body?.kind === 'gform') return createGoogleForm(course, req, res);
   const question = str(req.body?.question, { field: 'Soru', max: 300 });
   const options = (Array.isArray(req.body?.options) ? req.body.options : [])
     .map((o) => (typeof o === 'string' ? o.trim() : ''))
@@ -155,8 +114,8 @@ r.post('/courses/:id/polls', (req, res) => {
 
 const QTYPES = ['rating', 'choice', 'text'];
 
-function createSurvey(course, req, res) {
-  const b = req.body;
+/** Anket başlığı, açıklaması ve son tarihi (değerlendirme anketi ve Google Forms için ortak) */
+function surveyHead(b) {
   const title = str(b.title, { field: 'Anket başlığı', max: 200 });
   const description = str(b.description, { field: 'Açıklama', max: 2000, required: false });
   let dueAt = null;
@@ -165,6 +124,46 @@ function createSurvey(course, req, res) {
     if (Number.isNaN(d.getTime())) throw new HttpError(400, 'Geçersiz son tarih');
     dueAt = d.toISOString();
   }
+  return { title, description, dueAt };
+}
+
+/**
+ * Google Forms bağlantısını doğrular. Öğretim elemanı yanlışlıkla düzenleme (/edit) bağlantısını yapıştırırsa
+ * öğrenciye yanıt (/viewform) bağlantısı verilir.
+ */
+export function parseFormUrl(value) {
+  const bad = new HttpError(400, 'Geçerli bir Google Forms bağlantısı girin (docs.google.com/forms/… veya forms.gle/…)');
+  let u;
+  try {
+    u = new URL(String(value ?? '').trim());
+  } catch {
+    throw bad;
+  }
+  if (u.protocol !== 'https:' || u.username || u.port) throw bad;
+  if (u.hostname === 'forms.gle' && /^\/[\w-]+$/.test(u.pathname)) return { url: `https://forms.gle${u.pathname}`, editUrl: null };
+  const m = u.hostname === 'docs.google.com' && u.pathname.match(/^(?:\/a\/[\w.-]+)?\/forms(?:\/u\/\d+)?\/d\/(e\/)?([\w-]+)/);
+  if (!m) throw bad;
+  return {
+    url: `https://docs.google.com/forms/d/${m[1] ?? ''}${m[2]}/viewform`,
+    editUrl: m[1] ? null : `https://docs.google.com/forms/d/${m[2]}/edit`,
+  };
+}
+
+function createGoogleForm(course, req, res) {
+  const { title, description, dueAt } = surveyHead(req.body);
+  const { url, editUrl } = parseFormUrl(req.body.formUrl);
+  const edit = req.body.formEditUrl ? parseFormUrl(req.body.formEditUrl).editUrl : editUrl;
+  const { lastInsertRowid } = run(
+    `INSERT INTO polls (course_id, author_id, question, kind, description, due_at, form_url, form_edit_url) VALUES (?, ?, ?, 'gform', ?, ?, ?, ?)`,
+    course.id, req.user.id, title, description, dueAt, url, edit,
+  );
+  notifyCourseStudents(course.id, { title: `📝 ${course.name}: yeni anket`, body: title, url: `/courses/${course.id}?tab=anketler` });
+  res.status(201).json({ id: Number(lastInsertRowid) });
+}
+
+function createSurvey(course, req, res) {
+  const b = req.body;
+  const { title, description, dueAt } = surveyHead(b);
   const raw = Array.isArray(b.questions) ? b.questions : [];
   if (!raw.length) throw new HttpError(400, 'En az bir soru ekleyin');
   if (raw.length > 40) throw new HttpError(400, 'En fazla 40 soru olabilir');
@@ -248,10 +247,6 @@ r.get('/polls/:id/results.csv', (req, res) => {
   if (!poll || poll.kind !== 'survey') throw new HttpError(404, 'Anket bulunamadı');
   loadCourseAsTeacher(poll.course_id, req.user);
   const out = surveyOut(poll, req.user, true);
-  const esc = (v) => {
-    const s = String(v ?? '');
-    return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
   const lines = [['Anket', poll.question], ['Yanıt sayısı', out.responses], [], ['#', 'Soru', 'Tür', 'Yanıt', 'Ortalama', '1', '2', '3', '4', '5', 'Seçenekler / yanıtlar']];
   out.questions.forEach((q, i) => {
     const r1 = q.result;
@@ -261,12 +256,12 @@ r.get('/polls/:id/results.csv', (req, res) => {
   });
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="anket-${poll.id}.csv"`);
-  res.send('\uFEFF' + lines.map((l) => l.map(esc).join(';')).join('\r\n'));
+  res.send('\uFEFF' + lines.map((l) => l.map(csvCell).join(';')).join('\r\n'));
 });
 
 r.post('/polls/:id/vote', requireRole('student'), (req, res) => {
   const poll = get('SELECT * FROM polls WHERE id = ?', parseId(req.params.id));
-  if (!poll || poll.kind === 'survey') throw new HttpError(404, 'Anket bulunamadı');
+  if (!poll || poll.kind !== 'choice') throw new HttpError(404, 'Anket bulunamadı');
   loadCourse(poll.course_id, req.user);
   if (poll.closed) throw new HttpError(409, 'Anket kapandı');
   const optionId = parseId(req.body?.optionId);

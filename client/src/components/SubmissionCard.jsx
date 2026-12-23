@@ -8,7 +8,7 @@ export default function SubmissionCard({ s, title, children }) {
   const [showMarkup, setShowMarkup] = useState(true);
   return (
     <Card className="flex gap-3">
-      <button onClick={() => setOpen(true)} className="shrink-0">
+      <button onClick={() => setOpen(true)} className="shrink-0" aria-label={`Fotoğrafı büyüt: ${title}`}>
         <img src={fileUrl(s.thumb)} alt="" className="size-20 rounded-lg object-cover ring-1 ring-slate-200" loading="lazy" />
       </button>
       <div className="min-w-0 flex-1 text-sm">

@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { CheckSquare, FileText, FileUp, Search, Square } from 'lucide-react';
 import { api, fileUrl, useApi } from '../api';
-import { Badge, Button, ErrorBox, Field, Input, Modal, Textarea } from './ui';
+import { Badge, Button, ErrorBox, Field, Input, Modal, Select, Textarea } from './ui';
 
 const toLocalInput = (iso) => {
   if (!iso) return '';
@@ -10,7 +10,9 @@ const toLocalInput = (iso) => {
 };
 
 /** Görev ekleme (task yoksa) veya düzenleme (task varsa) */
-export function TaskFormModal({ course, task, open, onClose, onSaved }) {
+export function TaskFormModal({ course, courses, task, open, onClose, onSaved }) {
+  const [courseId, setCourseId] = useState(course?.id ?? '');
+  const [toLibrary, setToLibrary] = useState(false);
   const [form, setForm] = useState(() => ({
     cardNo: task?.card_no ?? '',
     title: task?.title ?? '',
@@ -30,11 +32,15 @@ export function TaskFormModal({ course, task, open, onClose, onSaved }) {
       const body = { ...form, dueAt: form.dueAt ? new Date(form.dueAt).toISOString() : null };
       const { task: saved } = task
         ? await api(`/tasks/${task.id}`, { method: 'PUT', body })
-        : await api(`/courses/${course.id}/tasks`, { method: 'POST', body });
+        : await api(`/courses/${courseId}/tasks`, { method: 'POST', body });
       if (pdf) {
         const fd = new FormData();
         fd.append('file', pdf);
         await api(`/tasks/${saved.id}/pdf`, { method: 'POST', form: fd });
+      }
+      if (toLibrary) {
+        // Görev artık yayında; kütüphane adımı başarısız olursa formu açık tutup görevi ikinci kez eklettirme
+        await api(`/tasks/${saved.id}/to-library`, { method: 'POST' }).catch((err) => alert(`Görev derse eklendi, ancak kütüphaneye eklenemedi: ${err.message}`));
       }
       if (!task) setForm({ cardNo: '', title: '', description: '', dueAt: '' });
       setPdf(null);
@@ -47,8 +53,16 @@ export function TaskFormModal({ course, task, open, onClose, onSaved }) {
   };
 
   return (
-    <Modal open={open} onClose={onClose} title={task ? 'Görevi düzenle' : 'Yeni pratik görev'}>
+    <Modal open={open} onClose={onClose} title={task ? 'Görevi düzenle' : 'Manuel görev kartı ekle'}>
       <form onSubmit={submit} className="space-y-4">
+        {courses && (
+          <Field label="Ders">
+            <Select value={courseId} onChange={(e) => setCourseId(e.target.value)} required>
+              <option value="">Ders seçin…</option>
+              {courses.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </Select>
+          </Field>
+        )}
         <div className="grid grid-cols-[7rem_1fr] gap-3">
           <Field label="Kart no">
             <Input value={form.cardNo} onChange={set('cardNo')} placeholder="TK-51" maxLength={20} />
@@ -66,6 +80,12 @@ export function TaskFormModal({ course, task, open, onClose, onSaved }) {
         <Field label={task?.pdf ? 'Görev kartı PDF’ini değiştir (isteğe bağlı)' : 'Görev kartı PDF’i (isteğe bağlı)'}>
           <Input type="file" accept="application/pdf,.pdf" onChange={(e) => setPdf(e.target.files?.[0] ?? null)} />
         </Field>
+        {!task && (
+          <label className="flex items-start gap-2 text-sm text-slate-700">
+            <input type="checkbox" checked={toLibrary} onChange={(e) => setToLibrary(e.target.checked)} className="mt-0.5 size-4 accent-sky-700" />
+            Görev kartı kütüphanesine de kaydet (diğer öğretim elemanları da derslerine ekleyebilir)
+          </label>
+        )}
         <ErrorBox error={error} />
         <Button type="submit" loading={busy} className="w-full">
           {task ? 'Kaydet' : 'Görevi yayınla'}

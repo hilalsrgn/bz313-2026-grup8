@@ -62,7 +62,7 @@ export default function Tasks({ course }) {
               <Library className="size-4" /> Kütüphaneden ekle
             </Button>
             <Button size="sm" onClick={() => setCreating(true)}>
-              <Plus className="size-4" /> Yeni görev
+              <Plus className="size-4" /> Manuel görev kartı ekle
             </Button>
           </>
         ) : (
@@ -81,7 +81,7 @@ export default function Tasks({ course }) {
           {data?.tasks.length > 0 && tasks.length === 0 && <p className="py-6 text-center text-sm text-slate-500">Aramaya uyan görev yok.</p>}
           {data?.tasks.length === 0 && (
             <Empty icon={ClipboardList} title="Henüz görev yok">
-              {course.isTeacher ? '“Kütüphaneden ekle” ile task kartlarını seç ya da “Yeni görev” ile kendi görevini tanımla; öğrenciler fotoğrafla teslim eder.' : 'Öğretim elemanın görev eklediğinde burada görünecek.'}
+              {course.isTeacher ? '“Kütüphaneden ekle” ile task kartlarını seç ya da “Manuel görev kartı ekle” ile kendi görevini tanımla; öğrenciler fotoğrafla teslim eder.' : 'Öğretim elemanın görev eklediğinde burada görünecek.'}
             </Empty>
           )}
           <div className="space-y-2">
